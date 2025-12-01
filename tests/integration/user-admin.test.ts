@@ -155,6 +155,8 @@ describe("changing roles", () => {
     const b = await member(org.id, "SUPER_ADMIN");
     await db.user.updateMany({ where: { id: { notIn: [a.id, b.id] }, roles: { some: { organisationId: org.id, role: { key: "SUPER_ADMIN" } } } }, data: { status: "DISABLED" } });
 
+    // A second role each, so only the last-SUPER_ADMIN guard can refuse.
+    for (const u of [a, b]) await assignRole(u.id, "REGISTRAR", org.id);
     const results = await Promise.allSettled([
       changeUserRole(deps, { userId: a.id, organisationId: org.id }, { userId: b.id, roleKey: "SUPER_ADMIN", grant: false }, noIp),
       changeUserRole(deps, { userId: b.id, organisationId: org.id }, { userId: a.id, roleKey: "SUPER_ADMIN", grant: false }, noIp),
@@ -162,6 +164,28 @@ describe("changing roles", () => {
     const revoked = results.filter((r) => r.status === "fulfilled" && r.value.status === "revoked");
     expect(revoked).toHaveLength(1);
     expect(await db.userRole.count({ where: { organisationId: org.id, role: { key: "SUPER_ADMIN" }, user: { status: "ACTIVE" } } })).toBe(1);
+  });
+
+  it("refuses to revoke the only role of someone never invited, also when two revokes race", async () => {
+    const { deps, org, actor } = await orgWith();
+    const user = await member(org.id, "REGISTRAR");
+    const revoke = (roleKey: string) => changeUserRole(deps, actor, { userId: user.id, roleKey, grant: false }, noIp);
+    expect(await revoke("REGISTRAR")).toEqual({ status: "last_role" });
+    expect(await revoke("ADMIN")).toEqual({ status: "unchanged" }); // not held
+
+    await assignRole(user.id, "RESULTS_OFFICER", org.id);
+    const results = await Promise.all([revoke("REGISTRAR"), revoke("RESULTS_OFFICER")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["last_role", "revoked"]);
+    expect(await getUserForAdmin(deps, actor, user.id)).not.toBeNull();
+    expect(await db.auditLog.count({ where: { organisationId: org.id, action: "user.role_revoked" } })).toBe(1);
+  });
+
+  it("allows revoking every role of an invited user, who stays in the organisation", async () => {
+    const { deps, org, actor } = await orgWith();
+    const invited = await inviteUser(deps, actor, { firstName: "I", lastName: "V", email: fixtureEmail("last"), roleKeys: ["REGISTRAR"] }, { organisationId: org.id, ip: null });
+    if (invited.status !== "invited") throw new Error("invite failed");
+    expect(await changeUserRole(deps, actor, { userId: invited.userId, roleKey: "REGISTRAR", grant: false }, noIp)).toEqual({ status: "revoked" });
+    expect((await getUserForAdmin(deps, actor, invited.userId))?.user.roleKeys).toEqual([]);
   });
 });
 
