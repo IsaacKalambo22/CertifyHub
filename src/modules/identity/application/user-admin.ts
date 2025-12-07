@@ -96,6 +96,8 @@ export async function getRoleForAdmin(deps: IdentityDeps, actor: ActorRef, roleK
 export type RoleChangeResult =
   | { status: "assigned" | "revoked" | "unchanged" }
   | { status: "not_found" }
+  /** Revoking would leave the user outside the organisation (see below). */
+  | { status: "last_role" }
   | { status: "role_not_allowed"; roleKey: string; reason: RoleChangeRejection };
 
 /**
@@ -103,6 +105,11 @@ export type RoleChangeResult =
  * actor and target rows are locked (in id order) and the actor's permissions
  * re-read inside the transaction. Revoking SUPER_ADMIN takes the
  * last-SUPER_ADMIN guard first.
+ *
+ * Roles and invitations are what tie a user to an organisation. Revoking the
+ * only role of someone who was never invited would remove them from every
+ * admin screen with no way back, so it is refused: assign another role first,
+ * or disable the account.
  */
 export async function changeUserRole(
   deps: IdentityDeps,
@@ -123,6 +130,11 @@ export async function changeUserRole(
     if (rejected) return { status: "role_not_allowed", ...rejected };
 
     if (!input.grant && role.key === SUPER_ADMIN_ROLE) await guardLastSuperAdmin(r, actor.organisationId, target.id);
+
+    if (!input.grant && target.roleKeys.length === 1 && target.roleKeys[0] === role.key) {
+      const invitations = await r.invitations.idsForUser(actor.organisationId, target.id);
+      if (invitations.length === 0) return { status: "last_role" };
+    }
 
     const changed = input.grant
       ? await r.roles.assign(target.id, role.id, actor.organisationId)
