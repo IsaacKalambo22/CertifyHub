@@ -51,6 +51,20 @@ describe("registerUser", () => {
     ]);
   });
 
+  it("refuses a common password, whatever its case, and creates nothing", async () => {
+    const { deps, mailer } = testIdentityDeps();
+    const org = await createOrganisation();
+    const email = fixtureEmail("common");
+    for (const password of ["qwertyuiop", "QWERTYuiop"]) {
+      expect(await registerUser(deps, form(email, { password, confirmPassword: password }), { organisationId: org.id, ip: null })).toEqual({
+        status: "invalid",
+        fieldErrors: { password: ["This password is too common and easy to guess. Choose a different one."] },
+      });
+    }
+    expect(await db.user.findUnique({ where: { email } })).toBeNull();
+    expect(mailer.sent).toHaveLength(0);
+  });
+
   it("never takes the role or organisation from the submitted data", async () => {
     const { deps } = testIdentityDeps();
     const org = await createOrganisation();
