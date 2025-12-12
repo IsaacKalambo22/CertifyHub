@@ -142,6 +142,15 @@ describe("resetting the password", () => {
     expect(results.filter((r) => r.status === "reset")).toHaveLength(1);
   });
 
+  it("refuses a common password without consuming the link", async () => {
+    const { deps, ctx, token } = await withToken();
+    expect(await resetPassword(deps, token, { password: "1Q2w3e4r5t", confirmPassword: "1Q2w3e4r5t" }, ctx)).toEqual({
+      status: "invalid",
+      fieldErrors: { password: ["This password is too common and easy to guess. Choose a different one."] },
+    });
+    expect((await resetPassword(deps, token, newPassword, ctx)).status).toBe("reset");
+  });
+
   it("refuses a link for an account disabled after the request", async () => {
     const { deps, ctx, user, token } = await withToken();
     await db.user.update({ where: { id: user.id }, data: { status: "DISABLED" } });
@@ -177,6 +186,15 @@ describe("changing the password while signed in", () => {
     });
     const mismatch = await changePassword(deps, actor, change(OLD, NEW, "mismatch"), { ip: null });
     expect(mismatch.status === "invalid" && mismatch.fieldErrors.confirmPassword).toBeTruthy();
+    expect(await verifyPassword((await db.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash!, OLD)).toBe(true);
+  });
+
+  it("refuses a common new password and keeps the old one", async () => {
+    const { deps, user, org } = await setup();
+    expect(await changePassword(deps, { userId: user.id, organisationId: org.id }, change(OLD, "QWERTYUIOP"), { ip: null })).toEqual({
+      status: "invalid",
+      fieldErrors: { password: ["This password is too common and easy to guess. Choose a different one."] },
+    });
     expect(await verifyPassword((await db.user.findUniqueOrThrow({ where: { id: user.id } })).passwordHash!, OLD)).toBe(true);
   });
 
