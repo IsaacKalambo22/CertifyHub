@@ -161,6 +161,15 @@ describe("accepting an invitation", () => {
     expect(await previewInvitation(deps, token)).not.toBeNull();
   });
 
+  it("refuses a common password without consuming the link", async () => {
+    const { deps, token } = await invited();
+    expect(await acceptInvitation(deps, token, { password: "Qwertyuiop", confirmPassword: "Qwertyuiop" }, noIp)).toEqual({
+      status: "invalid",
+      fieldErrors: { password: ["This password is too common and easy to guess. Choose a different one."] },
+    });
+    expect(await acceptInvitation(deps, token, NEW_PASSWORD, noIp)).toMatchObject({ status: "accepted" });
+  });
+
   it("accepts exactly once under concurrency", async () => {
     const { deps, token } = await invited();
     const results = await Promise.all(Array.from({ length: 4 }, () => acceptInvitation(deps, token, NEW_PASSWORD, noIp)));
@@ -199,6 +208,18 @@ describe("accepting an invitation", () => {
       status: "role_not_allowed",
       roleKey: "ADMIN",
     });
+  });
+
+  it.each(["ADMIN", "SUPER_ADMIN"])("an ADMIN cannot revoke an invitation that carries the %s role", async (roleKey) => {
+    const { result, org, deps, ctx, token } = await invited([roleKey, "REGISTRAR"]);
+    const admin = await createUser();
+    await assignRole(admin.id, "ADMIN", org.id);
+    expect(await revokeInvitation(deps, { userId: admin.id, organisationId: org.id }, result.invitationId, ctx)).toMatchObject({
+      status: "role_not_allowed",
+      roleKey,
+    });
+    expect(await previewInvitation(deps, token)).not.toBeNull();
+    expect(await db.auditLog.count({ where: { organisationId: org.id, action: "invitation.revoked" } })).toBe(0);
   });
 
   it("revoked invitations can't be accepted; revoking is organisation-scoped", async () => {
