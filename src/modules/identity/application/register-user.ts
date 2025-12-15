@@ -4,6 +4,7 @@ import { issueToken } from "@/infrastructure/security/tokens";
 import { EMAIL_VERIFICATION_TTL_HOURS, hoursFrom, registrationSchema } from "../domain/registration";
 import { checkRateLimits, link, type IdentityDeps, type RateLimited, type RequestContext } from "./deps";
 import { EmailInUseError } from "./errors";
+import { parseNewPassword } from "./new-password";
 
 export const PARTICIPANT_ROLE = "PARTICIPANT";
 export const VERIFY_EMAIL_PATH = "/verify-email/confirm";
@@ -24,8 +25,8 @@ export type RegisterResult =
  * registered, nothing changes and the owner gets a notice email instead.
  */
 export async function registerUser(deps: IdentityDeps, raw: unknown, ctx: RequestContext): Promise<RegisterResult> {
-  const parsed = registrationSchema.safeParse(raw);
-  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.error.flatten().fieldErrors };
+  const parsed = parseNewPassword(registrationSchema, raw);
+  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.fieldErrors };
   const { firstName, lastName, email, password } = parsed.data;
 
   const limited = await checkRateLimits(deps.limiter, [
