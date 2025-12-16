@@ -10,6 +10,7 @@ import {
   resetPasswordSchema,
 } from "../domain/registration";
 import { checkRateLimits, link, type ActorRef, type IdentityDeps, type RateLimited, type RequestContext } from "./deps";
+import { parseNewPassword } from "./new-password";
 
 export const RESET_PASSWORD_PATH = "/reset-password/open";
 
@@ -126,8 +127,8 @@ export async function resetPassword(
   raw: unknown,
   ctx: RequestContext,
 ): Promise<ResetPasswordResult> {
-  const parsed = resetPasswordSchema.safeParse(raw);
-  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.error.flatten().fieldErrors };
+  const parsed = parseNewPassword(resetPasswordSchema, raw);
+  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.fieldErrors };
 
   const limited = await checkRateLimits(deps.limiter, [["password_reset_confirm:ip", ctx.ip]]);
   if (limited) return limited;
@@ -182,8 +183,8 @@ export async function changePassword(
   raw: unknown,
   ctx: Pick<RequestContext, "ip">,
 ): Promise<ChangePasswordResult> {
-  const parsed = changePasswordSchema.safeParse(raw);
-  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.error.flatten().fieldErrors };
+  const parsed = parseNewPassword(changePasswordSchema, raw);
+  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.fieldErrors };
   const { currentPassword, password } = parsed.data;
 
   const limited = await checkRateLimits(deps.limiter, [["password_change:account", actor.userId]]);
