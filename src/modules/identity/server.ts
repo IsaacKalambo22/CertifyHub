@@ -41,6 +41,7 @@ export type {
   InvitationPreview,
   InviteResult,
   ResendInvitationResult,
+  RevokeInvitationResult,
 } from "./application/invitations";
 export {
   changePassword,
