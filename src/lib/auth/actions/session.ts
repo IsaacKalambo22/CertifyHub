@@ -1,7 +1,9 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { signIn, signOut, TooManySignInAttempts } from "@/lib/auth/auth";
+import { landingPathAfterSignIn } from "@/lib/auth/landing";
 import { safeCallbackPath } from "@/lib/auth/safe-redirect";
 import { loginSchema } from "@/modules/identity";
 
@@ -22,12 +24,8 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   }
 
   try {
-    await signIn("credentials", {
-      ...parsed.data,
-      redirectTo: safeCallbackPath(formData.get("callbackUrl")),
-    });
+    await signIn("credentials", { ...parsed.data, redirect: false });
   } catch (error) {
-    // signIn throws a redirect on success; only Auth.js errors mean a failed login.
     if (error instanceof TooManySignInAttempts) {
       return { email, error: "Too many sign-in attempts. Wait a few minutes and try again." };
     }
@@ -36,7 +34,8 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     }
     throw error;
   }
-  return {};
+  const requested = safeCallbackPath(formData.get("callbackUrl"), "");
+  redirect(await landingPathAfterSignIn(parsed.data.email, requested || null));
 }
 
 export async function logoutAction(): Promise<void> {
