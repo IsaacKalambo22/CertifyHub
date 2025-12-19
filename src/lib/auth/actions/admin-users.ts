@@ -19,6 +19,11 @@ import { tooManyAttempts } from "./messages";
 /** Result shape shared by the admin forms. */
 export type AdminActionState = { ok?: string; error?: string; fieldErrors?: Record<string, string[] | undefined> };
 
+/** The invite form also gets its values back, so a rejected form doesn't have to be retyped. */
+export type InviteFormState = AdminActionState & {
+  values?: { firstName: string; lastName: string; email: string; roleKeys: string[] };
+};
+
 const REJECTIONS: Record<RoleChangeRejection, string> = {
   SELF_ROLE_CHANGE: "You can’t change your own roles or status.",
   MISSING_USERS_MANAGE: "You don’t have permission to manage users.",
@@ -45,18 +50,19 @@ async function guarded(work: (actor: { userId: string; organisationId: string })
 
 const userPath = (id: string) => `/admin/users/${encodeURIComponent(id)}`;
 
-export async function inviteUserAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
+export async function inviteUserAction(_prev: InviteFormState, formData: FormData): Promise<InviteFormState> {
+  const values = {
+    firstName: text(formData, "firstName"),
+    lastName: text(formData, "lastName"),
+    email: text(formData, "email"),
+    roleKeys: formData.getAll("roleKeys").filter((v): v is string => typeof v === "string"),
+  };
   let target: string | null = null;
   const state = await guarded(async (actor) => {
     const result = await inviteUser(
       identityDeps,
       actor,
-      {
-        firstName: text(formData, "firstName"),
-        lastName: text(formData, "lastName"),
-        email: text(formData, "email"),
-        roleKeys: formData.getAll("roleKeys").filter((v): v is string => typeof v === "string"),
-      },
+      values,
       { organisationId: actor.organisationId, ip: await getClientIp() },
     );
     switch (result.status) {
@@ -79,7 +85,7 @@ export async function inviteUserAction(_prev: AdminActionState, formData: FormDa
     revalidatePath("/admin/users");
     redirect(target);
   }
-  return state;
+  return { ...state, values };
 }
 
 export async function resendInvitationAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
@@ -107,7 +113,14 @@ export async function revokeInvitationAction(_prev: AdminActionState, formData: 
   return guarded(async (actor) => {
     const result = await revokeInvitation(identityDeps, actor, text(formData, "invitationId"), { organisationId: actor.organisationId, ip: await getClientIp() });
     revalidatePath(userPath(userId));
-    return result.status === "revoked" ? { ok: "Invitation revoked." } : { error: "This invitation is no longer pending." };
+    switch (result.status) {
+      case "revoked":
+        return { ok: "Invitation revoked." };
+      case "not_found":
+        return { error: "This invitation is no longer pending." };
+      case "role_not_allowed":
+        return { error: REJECTIONS[result.reason] };
+    }
   });
 }
 
@@ -127,6 +140,8 @@ export async function changeRoleAction(_prev: AdminActionState, formData: FormDa
         return { ok: "No change was needed." };
       case "not_found":
         return { error: "That user or role was not found." };
+      case "last_role":
+        return { error: "This is the user’s only role. Assign another role first, or disable the account." };
       case "role_not_allowed":
         return { error: REJECTIONS[result.reason] };
     }
