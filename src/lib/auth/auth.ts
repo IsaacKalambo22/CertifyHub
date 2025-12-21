@@ -38,6 +38,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: EIGHT_HOURS },
   pages: { signIn: "/login" },
   trustHost: true,
+  logger: {
+    // A wrong password is an expected outcome: a stack trace for each one would let anyone flood the log.
+    error(error) {
+      if (!(error instanceof CredentialsSignin)) console.error("[auth]", error);
+    },
+  },
   providers: [
     Credentials({
       credentials: { email: {}, password: {} },
