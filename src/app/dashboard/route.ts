@@ -1,11 +1,10 @@
 import { redirect } from "next/navigation";
 import { getCurrentActor } from "@/lib/auth/dal";
-import { isStaff } from "@/lib/permissions";
+import { landingPath } from "@/lib/auth/landing";
 
-/** Post-login landing: unverified → /verify-email, staff → admin, everyone else → participant portal. */
+/** "Back to dashboard" links: sends each user to their own starting page. */
 export async function GET() {
   const actor = await getCurrentActor();
   if (!actor) redirect("/login");
-  if (!actor.emailVerified) redirect("/verify-email");
-  redirect(isStaff(actor.permissions) ? "/admin/dashboard" : "/portal/dashboard");
+  redirect(landingPath(actor));
 }
