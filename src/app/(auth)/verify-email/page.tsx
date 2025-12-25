@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { io } from "next/cache";
 import Link from "next/link";
-import { MailCheck } from "lucide-react";
+import { AlertCircle, MailCheck } from "lucide-react";
 import { AuthShell } from "@/components/layouts/auth-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,23 +18,31 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function VerifyEmailPage() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default function VerifyEmailPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <AuthShell wide title="Verify your email">
       <Suspense fallback={<div className="h-24 animate-pulse rounded-lg bg-muted" />}>
-        <VerifyEmailContent />
+        <VerifyEmailContent searchParams={searchParams} />
       </Suspense>
     </AuthShell>
   );
 }
 
-async function VerifyEmailContent() {
+async function VerifyEmailContent({ searchParams }: { searchParams: SearchParams }) {
   // Reads the clock and the database for this request only (never part of a prerendered shell).
   await io();
   // A link from the email was just opened: confirm it with an explicit POST.
   if (await readTokenCookie(TOKEN_COOKIES.emailVerification)) return <ConfirmEmailForm />;
 
+  // Set by confirmEmailAction. It only picks a fixed message; nothing is decided from it.
+  const { result } = await searchParams;
+  if (result === "invalid") return <InvalidLink />;
+
   const actor = await getCurrentActor();
+
+  if (actor?.emailVerified || (!actor && result === "verified")) return <Verified />;
 
   if (!actor) {
     return (
@@ -44,20 +52,6 @@ async function VerifyEmailContent() {
         </p>
         <Button asChild className="w-full">
           <Link href="/login?callbackUrl=/verify-email">Sign in</Link>
-        </Button>
-      </div>
-    );
-  }
-
-  if (actor.emailVerified) {
-    return (
-      <div className="grid gap-4">
-        <Alert>
-          <MailCheck aria-hidden />
-          <AlertDescription>Your email address is verified.</AlertDescription>
-        </Alert>
-        <Button asChild className="w-full">
-          <Link href="/dashboard">Continue</Link>
         </Button>
       </div>
     );
@@ -75,6 +69,36 @@ async function VerifyEmailContent() {
           Sign out
         </Button>
       </form>
+    </div>
+  );
+}
+
+function Verified() {
+  return (
+    <div className="grid gap-4">
+      <Alert role="status">
+        <MailCheck aria-hidden />
+        <AlertDescription>Your email address is verified.</AlertDescription>
+      </Alert>
+      <Button asChild className="w-full">
+        <Link href="/dashboard">Continue</Link>
+      </Button>
+    </div>
+  );
+}
+
+function InvalidLink() {
+  return (
+    <div className="grid gap-4">
+      <Alert variant="destructive" role="alert">
+        <AlertCircle aria-hidden />
+        <AlertDescription>
+          This verification link is invalid, has expired or was already used. Sign in to request a new one.
+        </AlertDescription>
+      </Alert>
+      <Button asChild variant="outline" className="w-full">
+        <Link href="/verify-email">Request a new link</Link>
+      </Button>
     </div>
   );
 }
