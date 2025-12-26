@@ -1,45 +1,13 @@
 "use client";
 
 import { useActionState } from "react";
-import Link from "next/link";
-import { AlertCircle, Loader2, MailCheck } from "lucide-react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { confirmEmailAction, type ConfirmEmailState } from "@/lib/auth/actions/verification";
+import { confirmEmailAction } from "@/lib/auth/actions/verification";
 
 /** The token stays in its HttpOnly cookie; this form only asks the server to use it. */
 export function ConfirmEmailForm() {
-  const [state, formAction, pending] = useActionState<ConfirmEmailState, FormData>(confirmEmailAction, {});
-
-  if (state.result === "verified") {
-    return (
-      <div className="grid gap-4" role="status">
-        <Alert>
-          <MailCheck aria-hidden />
-          <AlertDescription>Your email address is verified.</AlertDescription>
-        </Alert>
-        <Button asChild className="w-full">
-          <Link href="/dashboard">Continue</Link>
-        </Button>
-      </div>
-    );
-  }
-
-  if (state.result === "invalid") {
-    return (
-      <div className="grid gap-4" role="alert">
-        <Alert variant="destructive">
-          <AlertCircle aria-hidden />
-          <AlertDescription>
-            This verification link is invalid, has expired or was already used. Sign in to request a new one.
-          </AlertDescription>
-        </Alert>
-        <Button asChild variant="outline" className="w-full">
-          <Link href="/verify-email">Request a new link</Link>
-        </Button>
-      </div>
-    );
-  }
+  const [, formAction, pending] = useActionState(confirmEmailAction, undefined);
 
   return (
     <form action={formAction} className="grid gap-4">
