@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CheckCircle2, AlertCircle } from "lucide-react";
 import { ActionForm } from "@/components/admin/action-form";
+import { assignRoleConfirmation, revokeRoleConfirmation } from "@/components/admin/confirmations";
 import { formatDateTime, fullName, StatusBadge } from "@/components/admin/display";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -82,17 +83,25 @@ async function UserDetail({ params, searchParams }: { params: Params; searchPara
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
-            {!invitation && (
+            {!view.canChangeStatus && (
+              <p className="text-sm text-muted-foreground">This user holds roles you can’t manage, so you can’t change their invitation.</p>
+            )}
+            {view.canChangeStatus && !invitation && (
               <ActionForm action={resendInvitationAction} fields={{ userId: user.id }}>Send new invitation</ActionForm>
             )}
-            {invitation && (
+            {view.canChangeStatus && invitation && (
               <>
                 <ActionForm action={resendInvitationAction} fields={{ userId: user.id }}>Resend invitation</ActionForm>
                 <ActionForm
                   action={revokeInvitationAction}
                   fields={{ userId: user.id, invitationId: invitation.id }}
                   variant="ghost"
-                  confirm="Revoke this invitation? The link will stop working."
+                  confirm={{
+                    title: "Revoke this invitation?",
+                    description: `The link sent to ${user.email} will stop working. You can send a new invitation later.`,
+                    action: "Revoke invitation",
+                    destructive: true,
+                  }}
                 >
                   Revoke invitation
                 </ActionForm>
@@ -124,7 +133,12 @@ async function UserDetail({ params, searchParams }: { params: Params; searchPara
                 action={setStatusAction}
                 fields={{ userId: user.id, status: "DISABLED" }}
                 variant="destructive"
-                confirm={`Disable ${user.email}? They will be signed out everywhere.`}
+                confirm={{
+                  title: "Disable this account?",
+                  description: `${user.email} will be signed out everywhere and can’t sign in until you re-enable the account.`,
+                  action: "Disable account",
+                  destructive: true,
+                }}
               >
                 Disable account
               </ActionForm>
@@ -156,9 +170,10 @@ async function UserDetail({ params, searchParams }: { params: Params; searchPara
                       action={changeRoleAction}
                       fields={{ userId: user.id, roleKey: role.key, grant: held ? "0" : "1" }}
                       variant={held ? "ghost" : "outline"}
-                      confirm={held ? `Revoke ${role.name} from ${user.email}?` : undefined}
+                      confirm={held ? revokeRoleConfirmation(role.name, user.email) : assignRoleConfirmation(role, user.email)}
                     >
                       {held ? "Revoke" : "Assign"}
+                      <span className="sr-only"> {role.name}</span>
                     </ActionForm>
                   ) : (
                     <span className="text-xs text-muted-foreground">{view.isSelf ? "Your own role" : "Not allowed"}</span>
