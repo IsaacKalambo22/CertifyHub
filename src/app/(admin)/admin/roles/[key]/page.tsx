@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm } from "@/components/admin/action-form";
+import { revokeRoleConfirmation } from "@/components/admin/confirmations";
 import { StatusBadge } from "@/components/admin/display";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { changeRoleAction } from "@/lib/auth/actions/admin-users";
@@ -75,8 +76,8 @@ async function RoleDetail({ params }: { params: Params }) {
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">{m.email} <StatusBadge status={m.status} /></div>
                   </div>
                   {m.canRevoke && (
-                    <ActionForm action={changeRoleAction} fields={{ userId: m.id, roleKey: role.key, grant: "0" }} variant="ghost" confirm={`Revoke ${role.name} from ${m.email}?`}>
-                      Revoke
+                    <ActionForm action={changeRoleAction} fields={{ userId: m.id, roleKey: role.key, grant: "0" }} variant="ghost" confirm={revokeRoleConfirmation(role.name, m.email)}>
+                      Revoke<span className="sr-only"> from {m.email}</span>
                     </ActionForm>
                   )}
                 </li>
