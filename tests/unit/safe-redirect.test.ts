@@ -10,6 +10,8 @@ describe("safeCallbackPath (no open redirects after login)", () => {
     "https://evil.example",
     "//evil.example",
     "/\\evil.example",
+    "/\t/evil.example",
+    "/admin\\..\\evil",
     "javascript:alert(1)",
     "/admin\r\nSet-Cookie: x",
     "",
