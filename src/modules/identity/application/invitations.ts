@@ -8,9 +8,10 @@ import {
   invitationSchema,
 } from "../domain/registration";
 import type { RoleChangeRejection } from "../domain/role-grant-policy";
-import { firstRejectedRole, loadManager } from "./authorise";
+import { firstRejectedRole, loadManager, rolesByKeys } from "./authorise";
 import { checkRateLimits, link, type ActorRef, type IdentityDeps, type RateLimited, type RequestContext } from "./deps";
 import { EmailInUseError } from "./errors";
+import { parseNewPassword } from "./new-password";
 import type { IdentityRepositories, InvitationRecord, RoleRecord } from "./ports";
 
 export const ACCEPT_INVITATION_PATH = "/accept-invitation/open";
@@ -163,11 +164,7 @@ export async function resendInvitation(
     if (!user || user.status !== "INVITED") return { status: "not_found" } as const;
     const previous = await r.invitations.findLatestPending(actor.organisationId, user.id);
 
-    const roles: RoleRecord[] = [];
-    for (const key of await r.roles.roleKeysOf(user.id, actor.organisationId)) {
-      const role = await r.roles.findByKey(key);
-      if (role) roles.push(role);
-    }
+    const roles = await rolesByKeys(r, await r.roles.roleKeysOf(user.id, actor.organisationId));
     const rejected = firstRejectedRole(actor, auth, user.id, roles);
     if (rejected) return { status: "role_not_allowed", ...rejected } as const;
 
@@ -205,14 +202,25 @@ export async function resendInvitation(
 
 // --- Revoke -------------------------------------------------------------------
 
+export type RevokeInvitationResult =
+  | { status: "revoked" }
+  | { status: "not_found" }
+  | { status: "role_not_allowed"; roleKey: string; reason: RoleChangeRejection };
+
+/** Cancels a pending invitation. As for resending, the actor must be allowed to grant every role the invitee holds. */
 export async function revokeInvitation(
   deps: IdentityDeps,
   actor: ActorRef,
   invitationId: string,
   ctx: RequestContext,
-): Promise<{ status: "revoked" } | { status: "not_found" }> {
+): Promise<RevokeInvitationResult> {
   return deps.store.transaction(async (r) => {
-    await loadManager(r, actor, { lock: true });
+    const manager = await loadManager(r, actor, { lock: true });
+    const invitation = await r.invitations.findById(actor.organisationId, invitationId);
+    if (!invitation) return { status: "not_found" } as const;
+    const roles = await rolesByKeys(r, await r.roles.roleKeysOf(invitation.userId, actor.organisationId));
+    const rejected = firstRejectedRole(actor, manager, invitation.userId, roles);
+    if (rejected) return { status: "role_not_allowed", ...rejected } as const;
     if (!(await r.invitations.revoke(actor.organisationId, invitationId))) return { status: "not_found" } as const;
     await r.audit.record({
       action: "invitation.revoked",
@@ -262,8 +270,8 @@ export async function acceptInvitation(
   raw: unknown,
   ctx: Pick<RequestContext, "ip">,
 ): Promise<AcceptInvitationResult> {
-  const parsed = acceptInvitationSchema.safeParse(raw);
-  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.error.flatten().fieldErrors };
+  const parsed = parseNewPassword(acceptInvitationSchema, raw);
+  if (!parsed.success) return { status: "invalid", fieldErrors: parsed.fieldErrors };
 
   const limited = await checkRateLimits(deps.limiter, [["invitation_accept:ip", ctx.ip]]);
   if (limited) return limited;
