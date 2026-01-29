@@ -1,24 +1,27 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { getCurrentOrganisationId, requireSignedInActor } from "@/lib/auth/dal";
 import { clearTokenCookie, readTokenCookie, TOKEN_COOKIES } from "@/lib/auth/token-cookies";
 import { getClientIp } from "@/lib/http/request-context";
 import { confirmEmailVerification, identityDeps, resendEmailVerification } from "@/modules/identity/server";
 import { tooManyAttempts } from "./messages";
 
-export type ConfirmEmailState = { result?: "verified" | "invalid" };
-
-/** Consumes the verification token held in the HttpOnly cookie (never a form field). */
-export async function confirmEmailAction(): Promise<ConfirmEmailState> {
+/**
+ * Consumes the verification token held in the HttpOnly cookie (never a form
+ * field). Clearing the cookie re-renders the page, so the outcome travels in
+ * the URL rather than in form state, which would be lost.
+ */
+export async function confirmEmailAction(): Promise<void> {
   const token = await readTokenCookie(TOKEN_COOKIES.emailVerification);
   await clearTokenCookie(TOKEN_COOKIES.emailVerification);
-  if (!token) return { result: "invalid" };
+  if (!token) redirect("/verify-email?result=invalid");
 
   const outcome = await confirmEmailVerification(identityDeps, token, {
     organisationId: await getCurrentOrganisationId(),
     ip: await getClientIp(),
   });
-  return { result: outcome.status };
+  redirect(`/verify-email?result=${outcome.status}`);
 }
 
 export type ResendVerificationState = { message?: string; tone?: "success" | "error" };
