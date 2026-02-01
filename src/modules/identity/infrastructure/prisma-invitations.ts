@@ -76,6 +76,16 @@ export class PrismaInvitationRepository implements InvitationRepository {
     return count;
   }
 
+  async idsForUser(organisationId: string, userId: string): Promise<string[]> {
+    const rows = await this.db.invitation.findMany({
+      where: { organisationId, userId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true },
+      take: 100,
+    });
+    return rows.map((row) => row.id);
+  }
+
   listPending(organisationId: string): Promise<InvitationRecord[]> {
     return this.db.invitation.findMany({
       where: { organisationId, status: "PENDING" },
