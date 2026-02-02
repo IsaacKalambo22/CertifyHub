@@ -42,6 +42,8 @@ export type UserAdminView = {
   user: UserSummary;
   roles: GrantableRole[];
   invitation: InvitationRecord | null;
+  /** Every invitation this organisation sent the user (for the activity history). */
+  invitationIds: string[];
   isSelf: boolean;
   /** Whether this actor may change the user's status (not self, and may manage all their roles). */
   canChangeStatus: boolean;
@@ -64,6 +66,7 @@ export async function getUserForAdmin(deps: IdentityDeps, actor: ActorRef, userI
     user,
     roles,
     invitation: await r.invitations.findLatestPending(actor.organisationId, user.id),
+    invitationIds: await r.invitations.idsForUser(actor.organisationId, user.id),
     isSelf: user.id === actor.userId,
     canChangeStatus: canChangeStatus(actor.userId, user.id) && !firstRejectedRole(actor, manager, user.id, held),
   };
@@ -144,14 +147,14 @@ export type StatusChangeResult =
   | { status: "unchanged" }
   | { status: "not_found" }
   | { status: "self" }
-  | { status: "role_not_allowed"; roleKey: string; reason: RoleChangeRejection }
-  | { status: "needs_invitation" };
+  | { status: "role_not_allowed"; roleKey: string; reason: RoleChangeRejection };
 
 /**
  * Disables or re-enables a member. Disabling ends every session (sessionVersion)
- * and revokes pending invitations; re-enabling an account that never set a
- * password is refused (send a new invitation instead). The actor must be
- * allowed to manage every role the target holds, and never acts on themselves.
+ * and revokes pending invitations. Re-enabling an account that never set a
+ * password returns it to INVITED (send it a new invitation from the user page),
+ * never to ACTIVE. The actor must be allowed to manage every role the target
+ * holds, and never acts on themselves.
  */
 export async function setUserStatus(
   deps: IdentityDeps,
@@ -169,20 +172,23 @@ export async function setUserStatus(
     if (!target) return { status: "not_found" };
     const rejected = firstRejectedRole(actor, manager, target.id, await rolesByKeys(r, target.roleKeys));
     if (rejected) return { status: "role_not_allowed", ...rejected };
-    if (target.status === input.status) return { status: "unchanged" };
+    if (input.status === "ACTIVE" && target.status !== "DISABLED") return { status: "unchanged" };
+    if (input.status === "DISABLED" && target.status === "DISABLED") return { status: "unchanged" };
 
+    let to: UserStatus = input.status;
     if (input.status === "DISABLED") {
       await guardLastSuperAdmin(r, actor.organisationId, target.id);
       await r.invitations.revokePendingForUser(actor.organisationId, target.id);
     } else {
+      // Never activate an account nobody can sign in to; it goes back to awaiting an invitation.
       const record = await r.users.findById(target.id);
-      if (!record?.passwordHash) return { status: "needs_invitation" };
+      if (!record?.passwordHash) to = "INVITED";
     }
 
-    await r.users.setStatus(target.id, input.status); // increments sessionVersion
+    await r.users.setStatus(target.id, to); // increments sessionVersion
     const base = { organisationId: actor.organisationId, actorId: actor.userId, entityType: "User", entityId: target.id, ip: ctx.ip } as const;
-    await r.audit.record({ ...base, action: "user.status_changed", metadata: { from: target.status, to: input.status } });
+    await r.audit.record({ ...base, action: "user.status_changed", metadata: { from: target.status, to } });
     await r.audit.record({ ...base, action: "user.sessions_revoked", metadata: { reason: "status_changed" } });
-    return { status: "changed", from: target.status, to: input.status };
+    return { status: "changed", from: target.status, to };
   });
 }
