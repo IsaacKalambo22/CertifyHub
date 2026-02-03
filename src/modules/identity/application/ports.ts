@@ -126,6 +126,8 @@ export interface InvitationRepository {
   /** Revokes one pending invitation in the organisation. False if not found there or not pending. */
   revoke(organisationId: string, invitationId: string): Promise<boolean>;
   revokePendingForUser(organisationId: string, userId: string): Promise<number>;
+  /** Ids of every invitation (any status) this organisation sent to the user, newest first. */
+  idsForUser(organisationId: string, userId: string): Promise<string[]>;
   listPending(organisationId: string): Promise<InvitationRecord[]>;
 }
 
