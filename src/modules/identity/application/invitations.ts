@@ -138,8 +138,9 @@ export type ResendInvitationResult =
   | { status: "resent"; invitationId: string; emailSent: boolean };
 
 /**
- * Issues a new invitation link for an INVITED user in the actor's organisation
- * (also after expiry). The previous link stops working. The actor must be
+ * Issues a new invitation link for an INVITED member of the actor's
+ * organisation: after expiry, after a revoke, or after the account was
+ * restored from DISABLED. Any previous link stops working. The actor must be
  * allowed to grant every role the invitee holds.
  */
 export async function resendInvitation(
@@ -157,9 +158,10 @@ export async function resendInvitation(
 
   const outcome = await deps.store.transaction(async (r) => {
     const auth = await loadManager(r, actor, { lock: true });
-    const previous = await r.invitations.findLatestPending(actor.organisationId, targetUserId);
-    const user = await r.users.findById(targetUserId);
-    if (!previous || !user || user.status !== "INVITED") return { status: "not_found" } as const;
+    const member = await r.users.findMember(actor.organisationId, targetUserId);
+    const user = member && (await r.users.findById(member.id));
+    if (!user || user.status !== "INVITED") return { status: "not_found" } as const;
+    const previous = await r.invitations.findLatestPending(actor.organisationId, user.id);
 
     const roles: RoleRecord[] = [];
     for (const key of await r.roles.roleKeysOf(user.id, actor.organisationId)) {
@@ -183,7 +185,7 @@ export async function resendInvitation(
       actorId: actor.userId,
       entityType: "Invitation",
       entityId: invitation.id,
-      metadata: { invitationId: invitation.id, supersededInvitationId: previous.id, expiresAt: expiresAt.toISOString() },
+      metadata: { invitationId: invitation.id, supersededInvitationId: previous?.id, expiresAt: expiresAt.toISOString() },
       ip: ctx.ip,
     });
     return { status: "resent", invitationId: invitation.id, user } as const;
