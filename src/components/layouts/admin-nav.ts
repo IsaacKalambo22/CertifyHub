@@ -11,6 +11,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { href: "/admin/results", label: "Results", permission: "results.read" },
   { href: "/admin/certificates", label: "Certificates", permission: "certificates.read" },
   { href: "/admin/users", label: "Users", permission: "users.manage" },
+  { href: "/admin/roles", label: "Roles", permission: "users.manage" },
   { href: "/admin/audit-logs", label: "Audit log", permission: "audit.read" },
   { href: "/admin/settings", label: "Settings", permission: "settings.manage" },
 ];
