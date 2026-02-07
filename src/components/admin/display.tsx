@@ -1,0 +1,21 @@
+import { Badge } from "@/components/ui/badge";
+
+const DATE = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+const DATE_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+
+/** Stored timestamps, shown in UTC so server output is deterministic. */
+export const formatDate = (d: Date | null | undefined) => (d ? DATE.format(d) : "—");
+export const formatDateTime = (d: Date | null | undefined) => (d ? `${DATE_TIME.format(d)} UTC` : "—");
+
+const STATUS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  ACTIVE: { label: "Active", variant: "default" },
+  INVITED: { label: "Invited", variant: "secondary" },
+  DISABLED: { label: "Disabled", variant: "destructive" },
+};
+
+export function StatusBadge({ status }: { status: string }) {
+  const s = STATUS[status] ?? { label: status, variant: "outline" as const };
+  return <Badge variant={s.variant}>{s.label}</Badge>;
+}
+
+export const fullName = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`.trim();
