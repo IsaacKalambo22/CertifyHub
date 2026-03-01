@@ -15,6 +15,7 @@ import { isWellFormedToken } from "@/infrastructure/security/tokens";
 export const TOKEN_COOKIES = {
   emailVerification: { name: "ch_email_verification", path: "/verify-email" },
   invitation: { name: "ch_invitation", path: "/accept-invitation" },
+  passwordReset: { name: "ch_password_reset", path: "/reset-password" },
 } as const;
 
 type TokenCookie = (typeof TOKEN_COOKIES)[keyof typeof TOKEN_COOKIES];
