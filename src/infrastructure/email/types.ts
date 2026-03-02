@@ -2,7 +2,8 @@ export type EmailTemplateName =
   | "email_verification"
   | "invitation"
   | "password_reset"
-  | "existing_account_notice";
+  | "existing_account_notice"
+  | "password_changed_notice";
 
 export type EmailMessage = {
   template: EmailTemplateName;
