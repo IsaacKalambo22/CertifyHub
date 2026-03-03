@@ -72,12 +72,14 @@ export function invitationEmail(input: {
   );
 }
 
-export function passwordResetEmail(input: { to: string; firstName: string; url: string; expiresInHours: number }) {
+const minutes = (n: number) => (n === 1 ? "1 minute" : `${n} minutes`);
+
+export function passwordResetEmail(input: { to: string; firstName: string; url: string; expiresInMinutes: number }) {
   return build(
     "password_reset",
     input.to,
     "Reset your CertifyHub password",
-    [`Hello ${singleLine(input.firstName)},`, `We received a request to reset your password. This link expires in ${hours(input.expiresInHours)} and can be used once. Resetting your password signs you out everywhere.`],
+    [`Hello ${singleLine(input.firstName)},`, `We received a request to reset your password. This link expires in ${minutes(input.expiresInMinutes)} and can be used once. Resetting your password signs you out everywhere.`],
     { label: "Reset password", url: input.url },
     "If you did not ask to reset your password, you can ignore this email; your password has not changed.",
   );
@@ -92,5 +94,17 @@ export function existingAccountNoticeEmail(input: { to: string; firstName: strin
     [`Hello ${singleLine(input.firstName)},`, "Someone tried to create a CertifyHub account with this email address, but you already have one. You can sign in, or reset your password from the sign-in page if you have forgotten it."],
     { label: "Sign in", url: input.signInUrl },
     "If this was not you, no action is needed; no new account was created.",
+  );
+}
+
+/** Sent after a password change or reset, so an unexpected change is noticed. */
+export function passwordChangedNoticeEmail(input: { to: string; firstName: string; resetUrl: string }) {
+  return build(
+    "password_changed_notice",
+    input.to,
+    "Your CertifyHub password was changed",
+    [`Hello ${singleLine(input.firstName)},`, "The password for your CertifyHub account was just changed, and every session was signed out."],
+    { label: "Reset your password", url: input.resetUrl },
+    "If you made this change, no action is needed. If you did not, reset your password now and contact your administrator.",
   );
 }
