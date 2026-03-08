@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -13,6 +14,9 @@ import { loginAction, type LoginState } from "@/lib/auth/actions/session";
 /** Fixed messages selected by ?notice=; the query value itself is never rendered. */
 const NOTICES: Record<string, string> = {
   "invitation-accepted": "Your account is active. Sign in with your new password.",
+  "password-reset": "Your password has been reset and you were signed out everywhere. Sign in with your new password.",
+  "password-changed": "Your password has been changed and you were signed out everywhere. Sign in with your new password.",
+  "signed-out-everywhere": "You were signed out on every device.",
 };
 
 export function LoginForm() {
@@ -53,7 +57,12 @@ export function LoginForm() {
         )}
       </div>
       <div className="grid gap-2">
-        <Label htmlFor="password">Password</Label>
+        <div className="flex items-center justify-between">
+          <Label htmlFor="password">Password</Label>
+          <Link href="/forgot-password" className="text-sm text-primary underline-offset-4 hover:underline">
+            Forgot password?
+          </Link>
+        </div>
         <PasswordInput
           id="password"
           name="password"
