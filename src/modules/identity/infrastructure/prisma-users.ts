@@ -1,7 +1,7 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { EmailInUseError } from "../application/errors";
-import type { NewUser, UserRecord, UserRepository, UserStatus } from "../application/ports";
+import type { NewUser, UserRecord, UserRepository, UserSearch, UserStatus, UserSummary } from "../application/ports";
 
 type Tx = Prisma.TransactionClient;
 
@@ -17,10 +17,75 @@ const userSelect = {
   sessionVersion: true,
 } as const satisfies Prisma.UserSelect;
 
+/** A user belongs to an organisation through a role there or an invitation from it. */
+const memberOf = (organisationId: string): Prisma.UserWhereInput => ({
+  OR: [{ roles: { some: { organisationId } } }, { invitations: { some: { organisationId } } }],
+});
+
+const summarySelect = (organisationId: string) =>
+  ({
+    id: true,
+    email: true,
+    firstName: true,
+    lastName: true,
+    status: true,
+    emailVerified: true,
+    lastLoginAt: true,
+    createdAt: true,
+    roles: { where: { organisationId }, select: { role: { select: { key: true } } } },
+  }) satisfies Prisma.UserSelect;
+
+type SummaryRow = Prisma.UserGetPayload<{ select: ReturnType<typeof summarySelect> }>;
+
+const toSummary = ({ roles, ...row }: SummaryRow): UserSummary => ({
+  ...row,
+  roleKeys: roles.map((r) => r.role.key).sort(),
+});
+
 export const displayName = (firstName: string, lastName: string) => `${firstName} ${lastName}`.trim();
 
 export class PrismaUserRepository implements UserRepository {
   constructor(private readonly db: Tx) {}
+
+  async search(organisationId: string, s: UserSearch): Promise<{ items: UserSummary[]; total: number }> {
+    const query = s.query?.trim();
+    const where: Prisma.UserWhereInput = {
+      AND: [
+        memberOf(organisationId),
+        query
+          ? {
+              OR: [
+                { email: { contains: query, mode: "insensitive" } },
+                { firstName: { contains: query, mode: "insensitive" } },
+                { lastName: { contains: query, mode: "insensitive" } },
+                { name: { contains: query, mode: "insensitive" } },
+              ],
+            }
+          : {},
+        s.roleKey ? { roles: { some: { organisationId, role: { key: s.roleKey } } } } : {},
+        s.status ? { status: s.status } : {},
+      ],
+    };
+    const [rows, total] = await Promise.all([
+      this.db.user.findMany({
+        where,
+        select: summarySelect(organisationId),
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        skip: s.skip,
+        take: s.take,
+      }),
+      this.db.user.count({ where }),
+    ]);
+    return { items: rows.map(toSummary), total };
+  }
+
+  async findMember(organisationId: string, userId: string): Promise<UserSummary | null> {
+    const row = await this.db.user.findFirst({
+      where: { AND: [{ id: userId }, memberOf(organisationId)] },
+      select: summarySelect(organisationId),
+    });
+    return row ? toSummary(row) : null;
+  }
 
   findById(id: string): Promise<UserRecord | null> {
     return this.db.user.findUnique({ where: { id }, select: userSelect });
