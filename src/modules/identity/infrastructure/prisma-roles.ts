@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
-import type { RoleRecord, RoleRepository } from "../application/ports";
+import type { RoleRecord, RoleRepository, UserStatus } from "../application/ports";
 
 type Tx = Prisma.TransactionClient;
 
@@ -63,6 +63,22 @@ export class PrismaRoleRepository implements RoleRepository {
 
   async lockRole(roleKey: string): Promise<void> {
     await this.db.$queryRaw`SELECT id FROM "role" WHERE key = ${roleKey} FOR UPDATE`;
+  }
+
+  async memberCounts(organisationId: string): Promise<Record<string, number>> {
+    const rows = await this.db.userRole.groupBy({ by: ["roleId"], where: { organisationId }, _count: { _all: true } });
+    const roles = await this.db.role.findMany({ select: { id: true, key: true } });
+    const keyOf = new Map(roles.map((r) => [r.id, r.key]));
+    return Object.fromEntries(rows.map((r) => [keyOf.get(r.roleId) ?? r.roleId, r._count._all]));
+  }
+
+  async members(roleKey: string, organisationId: string) {
+    const rows = await this.db.userRole.findMany({
+      where: { organisationId, role: { key: roleKey } },
+      select: { user: { select: { id: true, email: true, name: true, status: true } } },
+      orderBy: { user: { email: "asc" } },
+    });
+    return rows.map((r) => ({ ...r.user, status: r.user.status as UserStatus }));
   }
 
   countActiveHolders(roleKey: string, organisationId: string): Promise<number> {
