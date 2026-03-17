@@ -3,3 +3,5 @@ export { AUDIT_METADATA_SCHEMAS, AuditMetadataError, parseAuditMetadata } from "
 export type { AuditAction, AuditEntityType, AuditEvent, AuditMetadata } from "./domain/events";
 export { recordAudit } from "./infrastructure/record-audit";
 export type { AuditWriter } from "./infrastructure/record-audit";
+export { listAuditEntries } from "./infrastructure/queries";
+export type { AuditEntry } from "./infrastructure/queries";
