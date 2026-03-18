@@ -1,48 +1,19 @@
 import { invitationEmail } from "@/infrastructure/email/templates";
 import { hashPassword } from "@/infrastructure/security/password";
 import { hashToken, issueToken, isWellFormedToken } from "@/infrastructure/security/tokens";
-import { ForbiddenError } from "@/lib/errors";
 import {
   acceptInvitationSchema,
   hoursFrom,
   INVITATION_TTL_HOURS,
   invitationSchema,
 } from "../domain/registration";
-import { evaluateRoleChange, type RoleChangeRejection } from "../domain/role-grant-policy";
+import type { RoleChangeRejection } from "../domain/role-grant-policy";
+import { firstRejectedRole, loadManager } from "./authorise";
 import { checkRateLimits, link, type ActorRef, type IdentityDeps, type RateLimited, type RequestContext } from "./deps";
 import { EmailInUseError } from "./errors";
 import type { IdentityRepositories, InvitationRecord, RoleRecord } from "./ports";
 
 export const ACCEPT_INVITATION_PATH = "/accept-invitation/open";
-
-type Authorised = { permissions: Set<string>; roleKeys: string[]; name: string };
-
-/**
- * Re-reads the actor inside the transaction (row-locked), so a grant can't
- * succeed on permissions revoked a moment ago. Never trusts the caller's copy.
- */
-async function authoriseManager(r: IdentityRepositories, actor: ActorRef): Promise<Authorised> {
-  await r.users.lockForUpdate([actor.userId]);
-  const user = await r.users.findById(actor.userId);
-  if (!user || user.status !== "ACTIVE" || !user.emailVerified) throw new ForbiddenError();
-  const permissions = await r.roles.permissionsOf(actor.userId, actor.organisationId);
-  if (!permissions.has("users.manage")) throw new ForbiddenError("users.manage");
-  return { permissions, roleKeys: await r.roles.roleKeysOf(actor.userId, actor.organisationId), name: user.name ?? user.firstName };
-}
-
-function firstRejectedRole(actor: ActorRef, auth: Authorised, targetUserId: string, roles: RoleRecord[]) {
-  for (const role of roles) {
-    const decision = evaluateRoleChange({
-      actorUserId: actor.userId,
-      actorPermissions: auth.permissions,
-      actorRoleKeys: auth.roleKeys,
-      targetUserId,
-      role,
-    });
-    if (!decision.allowed) return { roleKey: role.key, reason: decision.reason };
-  }
-  return null;
-}
 
 async function sendInvitation(
   deps: IdentityDeps,
@@ -103,7 +74,7 @@ export async function inviteUser(deps: IdentityDeps, actor: ActorRef, raw: unkno
   let outcome: InviteResult;
   try {
     outcome = await deps.store.transaction(async (r): Promise<InviteResult> => {
-      const auth = await authoriseManager(r, actor);
+      const auth = await loadManager(r, actor, { lock: true });
 
       const roles: RoleRecord[] = [];
       for (const key of roleKeys) {
@@ -185,7 +156,7 @@ export async function resendInvitation(
   const expiresAt = hoursFrom(now, INVITATION_TTL_HOURS);
 
   const outcome = await deps.store.transaction(async (r) => {
-    const auth = await authoriseManager(r, actor);
+    const auth = await loadManager(r, actor, { lock: true });
     const previous = await r.invitations.findLatestPending(actor.organisationId, targetUserId);
     const user = await r.users.findById(targetUserId);
     if (!previous || !user || user.status !== "INVITED") return { status: "not_found" } as const;
@@ -239,7 +210,7 @@ export async function revokeInvitation(
   ctx: RequestContext,
 ): Promise<{ status: "revoked" } | { status: "not_found" }> {
   return deps.store.transaction(async (r) => {
-    await authoriseManager(r, actor);
+    await loadManager(r, actor, { lock: true });
     if (!(await r.invitations.revoke(actor.organisationId, invitationId))) return { status: "not_found" } as const;
     await r.audit.record({
       action: "invitation.revoked",
