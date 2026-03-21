@@ -51,3 +51,20 @@ export {
 export type { ChangePasswordResult, Delivery, RequestResetResult, ResetPasswordResult } from "./application/password";
 export { signOutEverywhere, updateProfile } from "./application/account";
 export type { UpdateProfileResult } from "./application/account";
+export {
+  changeUserRole,
+  getRoleForAdmin,
+  getUserForAdmin,
+  grantableRoles,
+  listRolesForAdmin,
+  listUsers,
+  setUserStatus,
+  USERS_PAGE_SIZE,
+} from "./application/user-admin";
+export type {
+  GrantableRole,
+  RoleChangeResult,
+  StatusChangeResult,
+  UserAdminView,
+  UserListFilters,
+} from "./application/user-admin";
