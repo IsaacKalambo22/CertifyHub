@@ -31,7 +31,35 @@ export type NewUser = {
   emailVerified?: Date | null;
 };
 
+/** A row in the administrators' user list. */
+export type UserSummary = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  status: UserStatus;
+  emailVerified: Date | null;
+  lastLoginAt: Date | null;
+  createdAt: Date;
+  roleKeys: string[];
+};
+
+export type UserSearch = {
+  query?: string;
+  roleKey?: string;
+  status?: UserStatus;
+  skip: number;
+  take: number;
+};
+
 export interface UserRepository {
+  /**
+   * Members of the organisation (a role there, or an invitation from it),
+   * filtered and paginated, newest first. Role keys are those held in this organisation.
+   */
+  search(organisationId: string, search: UserSearch): Promise<{ items: UserSummary[]; total: number }>;
+  /** The member's summary, or null when the user is not a member of the organisation. */
+  findMember(organisationId: string, userId: string): Promise<UserSummary | null>;
   findById(id: string): Promise<UserRecord | null>;
   /** Exact match on the stored (lower-cased) email. */
   findByEmail(email: string): Promise<UserRecord | null>;
@@ -127,6 +155,10 @@ export interface RoleRepository {
    * first, so the "last active SUPER_ADMIN" check cannot race. Transaction only.
    */
   lockRole(roleKey: string): Promise<void>;
+  /** Number of members holding each role in the organisation (all statuses). */
+  memberCounts(organisationId: string): Promise<Record<string, number>>;
+  /** Users holding the role in the organisation. */
+  members(roleKey: string, organisationId: string): Promise<Array<{ id: string; email: string; name: string | null; status: UserStatus }>>;
   /** ACTIVE users holding the role in the organisation. */
   countActiveHolders(roleKey: string, organisationId: string): Promise<number>;
 }
