@@ -11,6 +11,7 @@ import {
   inviteUser,
   listRolesForAdmin,
   listUsers,
+  resendInvitation,
   setUserStatus,
   USERS_PAGE_SIZE,
 } from "@/modules/identity/server";
@@ -112,7 +113,7 @@ describe("changing roles", () => {
 
     expect(await changeUserRole(deps, actor, { userId: user.id, roleKey: "ADMIN", grant: true }, noIp)).toEqual({ status: "assigned" });
     expect(await changeUserRole(deps, actor, { userId: user.id, roleKey: "ADMIN", grant: true }, noIp)).toEqual({ status: "unchanged" });
-    expect((await resolveActor(user.id, user.sessionVersion, org.id))!.roles.sort()).toEqual(["ADMIN", "PARTICIPANT"]);
+    expect([...(await resolveActor(user.id, user.sessionVersion, org.id))!.roles].sort()).toEqual(["ADMIN", "PARTICIPANT"]);
     expect(await changeUserRole(deps, actor, { userId: user.id, roleKey: "ADMIN", grant: false }, noIp)).toEqual({ status: "revoked" });
 
     const audit = await db.auditLog.findMany({ where: { organisationId: org.id, entityId: user.id }, orderBy: { at: "asc" } });
@@ -181,7 +182,15 @@ describe("changing status", () => {
     if (invited.status !== "invited") throw new Error("invite failed");
     expect(await setUserStatus(deps, actor, { userId: invited.userId, status: "DISABLED" }, noIp)).toMatchObject({ status: "changed" });
     expect((await db.invitation.findUniqueOrThrow({ where: { id: invited.invitationId } })).status).toBe("REVOKED");
-    expect(await setUserStatus(deps, actor, { userId: invited.userId, status: "ACTIVE" }, noIp)).toEqual({ status: "needs_invitation" });
+    // Never set a password: re-enabling restores INVITED (never ACTIVE), and a new invitation can then be sent.
+    expect(await setUserStatus(deps, actor, { userId: invited.userId, status: "ACTIVE" }, noIp)).toEqual({ status: "changed", from: "DISABLED", to: "INVITED" });
+    expect((await db.user.findUniqueOrThrow({ where: { id: invited.userId } })).status).toBe("INVITED");
+    expect(await setUserStatus(deps, actor, { userId: invited.userId, status: "ACTIVE" }, noIp)).toEqual({ status: "unchanged" });
+    expect(await resendInvitation(deps, actor, invited.userId, { organisationId: org.id, ip: null })).toMatchObject({ status: "resent" });
+    const view = await getUserForAdmin(deps, actor, invited.userId);
+    expect(view?.invitation).not.toBeNull();
+    expect(view?.invitationIds).toHaveLength(2);
+    expect(view?.invitationIds).toContain(invited.invitationId);
   });
 
   it("refuses self, outsiders, and targets holding roles the actor can't manage", async () => {
