@@ -211,4 +211,19 @@ describe("accepting an invitation", () => {
     expect(await revokeInvitation(deps, actor, result.invitationId, ctx)).toEqual({ status: "revoked" });
     expect(await acceptInvitation(deps, token, NEW_PASSWORD, noIp)).toEqual({ status: "invalid_token" });
   });
+
+  it("a revoked invitee can be sent a new invitation, which works; outsiders still can't", async () => {
+    const { deps, mailer, org, actor, ctx, result, input, token } = await invited();
+    expect(await revokeInvitation(deps, actor, result.invitationId, ctx)).toEqual({ status: "revoked" });
+
+    const outsider = await setup();
+    expect(await resendInvitation(outsider.deps, outsider.actor, result.userId, outsider.ctx)).toEqual({ status: "not_found" });
+
+    expect(await resendInvitation(deps, actor, result.userId, ctx)).toMatchObject({ status: "resent", emailSent: true });
+    const fresh = mailer.tokenFor(input.email);
+    expect(fresh).not.toBe(token);
+    const audit = await db.auditLog.findFirstOrThrow({ where: { organisationId: org.id, action: "invitation.resent" } });
+    expect(audit.metadata).not.toHaveProperty("supersededInvitationId");
+    expect(await acceptInvitation(deps, fresh, NEW_PASSWORD, noIp)).toMatchObject({ status: "accepted" });
+  });
 });
