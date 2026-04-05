@@ -42,3 +42,12 @@ export type {
   InviteResult,
   ResendInvitationResult,
 } from "./application/invitations";
+export {
+  changePassword,
+  previewPasswordReset,
+  requestPasswordReset,
+  resetPassword,
+} from "./application/password";
+export type { ChangePasswordResult, Delivery, RequestResetResult, ResetPasswordResult } from "./application/password";
+export { signOutEverywhere, updateProfile } from "./application/account";
+export type { UpdateProfileResult } from "./application/account";
