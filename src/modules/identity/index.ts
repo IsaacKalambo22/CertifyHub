@@ -7,6 +7,11 @@ export {
   registrationSchema,
   acceptInvitationSchema,
   invitationSchema,
+  resetPasswordSchema,
+  changePasswordSchema,
+  forgotPasswordSchema,
+  profileSchema,
+  PASSWORD_RESET_TTL_MINUTES,
   EMAIL_VERIFICATION_TTL_HOURS,
   INVITATION_TTL_HOURS,
 } from "./domain/registration";
