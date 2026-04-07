@@ -11,16 +11,23 @@ import { z } from "zod";
 const roleKey = z.string().regex(/^[A-Z_]{1,64}$/);
 const id = z.string().min(1).max(64);
 const userStatus = z.enum(["ACTIVE", "INVITED", "DISABLED"]);
-const emailTemplate = z.enum(["email_verification", "invitation", "password_reset", "existing_account_notice"]);
+const emailTemplate = z.enum([
+  "email_verification",
+  "invitation",
+  "password_reset",
+  "existing_account_notice",
+  "password_changed_notice",
+]);
 
 export const AUDIT_METADATA_SCHEMAS = {
   "user.registered": z.strictObject({}),
-  "user.email_verified": z.strictObject({ via: z.enum(["verification_link", "invitation"]) }),
+  "user.email_verified": z.strictObject({ via: z.enum(["verification_link", "invitation", "password_reset"]) }),
   "user.profile_updated": z.strictObject({ fields: z.array(z.enum(["firstName", "lastName"])).min(1) }),
   "user.status_changed": z.strictObject({ from: userStatus, to: userStatus }),
   "user.password_changed": z.strictObject({}),
   "user.password_reset": z.strictObject({}),
-  "user.sessions_revoked": z.strictObject({ reason: z.enum(["password_changed", "password_reset", "status_changed", "roles_changed", "admin"]) }),
+  "user.password_reset_requested": z.strictObject({}),
+  "user.sessions_revoked": z.strictObject({ reason: z.enum(["password_changed", "password_reset", "status_changed", "roles_changed", "admin", "user_request"]) }),
   "user.role_assigned": z.strictObject({ roleKey }),
   "user.role_revoked": z.strictObject({ roleKey }),
   "invitation.created": z.strictObject({ invitationId: id, roleKeys: z.array(roleKey), expiresAt: z.iso.datetime() }),
