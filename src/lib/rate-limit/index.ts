@@ -17,6 +17,8 @@ export const RATE_LIMIT_POLICIES = {
   "registration:account": { limit: 3, windowSeconds: 60 * 60 },
   "password_reset:ip": { limit: 10, windowSeconds: 60 * 60 },
   "password_reset:account": { limit: 3, windowSeconds: 60 * 60 },
+  "password_reset_confirm:ip": { limit: 10, windowSeconds: 15 * 60 },
+  "password_change:account": { limit: 5, windowSeconds: 15 * 60 },
   "verification_resend:ip": { limit: 10, windowSeconds: 60 * 60 },
   "verification_resend:account": { limit: 3, windowSeconds: 60 * 60 },
   "invitation_create:actor": { limit: 50, windowSeconds: 60 * 60 },
