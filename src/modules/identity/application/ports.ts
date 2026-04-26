@@ -61,6 +61,8 @@ export interface EmailVerificationTokenRepository {
 
 export interface PasswordResetTokenRepository {
   issue(input: TokenIssue): Promise<void>;
+  /** The owner of an unused, unexpired token, without consuming it (for showing the reset page). */
+  findUsable(tokenHash: string, now: Date): Promise<{ userId: string } | null>;
   consume(tokenHash: string, now: Date): Promise<{ userId: string } | null>;
   invalidateActive(userId: string, now: Date): Promise<number>;
 }
