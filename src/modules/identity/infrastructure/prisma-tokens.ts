@@ -49,6 +49,13 @@ export class PrismaPasswordResetTokenRepository implements PasswordResetTokenRep
     await this.db.passwordResetToken.create({ data: { userId, tokenHash, expiresAt } });
   }
 
+  findUsable(tokenHash: string, now: Date): Promise<{ userId: string } | null> {
+    return this.db.passwordResetToken.findFirst({
+      where: { tokenHash, usedAt: null, expiresAt: { gt: now } },
+      select: { userId: true },
+    });
+  }
+
   async consume(tokenHash: string, now: Date): Promise<{ userId: string } | null> {
     const { count } = await this.db.passwordResetToken.updateMany({
       where: { tokenHash, usedAt: null, expiresAt: { gt: now } },
