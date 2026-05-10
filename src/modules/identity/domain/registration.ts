@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { newPasswordSchema } from "./credentials";
+import { newPasswordSchema, PASSWORD_MAX } from "./credentials";
 
 export const NAME_MAX = 100;
 
@@ -42,6 +42,28 @@ export const acceptInvitationSchema = z
   .refine(passwordsMatch.check, passwordsMatch.params);
 export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
 
+/** Setting a new password from a reset link (same rules as accepting an invitation). */
+export const resetPasswordSchema = acceptInvitationSchema;
+export type ResetPasswordInput = AcceptInvitationInput;
+
+/** Changing the password while signed in: the current one is required. */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Enter your current password").max(PASSWORD_MAX),
+    password: newPasswordSchema,
+    confirmPassword: z.string(),
+  })
+  .refine(passwordsMatch.check, passwordsMatch.params);
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+
+export const profileSchema = z.object({
+  firstName: personNameSchema("first name"),
+  lastName: personNameSchema("last name"),
+});
+export type ProfileInput = z.infer<typeof profileSchema>;
+
 /** An administrator's invitation. Role keys are checked against the database and the grant policy. */
 export const invitationSchema = z.object({
   firstName: personNameSchema("first name"),
@@ -58,5 +80,8 @@ export type InvitationInput = z.infer<typeof invitationSchema>;
 /** Token lifetimes (WORKFLOWS.md: invitations expire after 7 days). */
 export const EMAIL_VERIFICATION_TTL_HOURS = 24;
 export const INVITATION_TTL_HOURS = 7 * 24;
+/** SECURITY.md: password reset links expire after 30 minutes. */
+export const PASSWORD_RESET_TTL_MINUTES = 30;
+export const minutesFrom = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60 * 1000);
 
 export const hoursFrom = (now: Date, hours: number) => new Date(now.getTime() + hours * 60 * 60 * 1000);
