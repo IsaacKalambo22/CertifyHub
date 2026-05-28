@@ -18,6 +18,8 @@ const nextConfig: NextConfig = {
       { source: "/verify-email", headers: tokenPageHeaders },
       { source: "/accept-invitation/:path*", headers: tokenPageHeaders },
       { source: "/accept-invitation", headers: tokenPageHeaders },
+      { source: "/reset-password/:path*", headers: tokenPageHeaders },
+      { source: "/reset-password", headers: tokenPageHeaders },
     ];
   },
   turbopack: {
