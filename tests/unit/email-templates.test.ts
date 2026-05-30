@@ -3,6 +3,7 @@ import {
   emailVerificationEmail,
   existingAccountNoticeEmail,
   invitationEmail,
+  passwordChangedNoticeEmail,
   passwordResetEmail,
 } from "@/infrastructure/email/templates";
 
@@ -12,7 +13,8 @@ describe("email templates", () => {
   const all = [
     emailVerificationEmail({ to: "a@x.test", firstName: "Ann", url, expiresInHours: 24 }),
     invitationEmail({ to: "a@x.test", firstName: "Ann", organisationName: "Org", url, expiresInHours: 72 }),
-    passwordResetEmail({ to: "a@x.test", firstName: "Ann", url, expiresInHours: 1 }),
+    passwordResetEmail({ to: "a@x.test", firstName: "Ann", url, expiresInMinutes: 30 }),
+    passwordChangedNoticeEmail({ to: "a@x.test", firstName: "Ann", resetUrl: url }),
     existingAccountNoticeEmail({ to: "a@x.test", firstName: "Ann", signInUrl: url }),
   ];
 
@@ -56,6 +58,6 @@ describe("email templates", () => {
 
   it("states expiry truthfully", () => {
     expect(all[0].text).toContain("24 hours");
-    expect(all[2].text).toContain("1 hour ");
+    expect(all[2].text).toContain("30 minutes");
   });
 });
