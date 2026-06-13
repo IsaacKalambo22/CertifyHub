@@ -6,6 +6,20 @@ const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
+  // Pages reached from emailed one-time links: never leak the URL, never index.
+  async headers() {
+    const tokenPageHeaders = [
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+      { key: "Cache-Control", value: "no-store" },
+    ];
+    return [
+      { source: "/verify-email/:path*", headers: tokenPageHeaders },
+      { source: "/verify-email", headers: tokenPageHeaders },
+      { source: "/accept-invitation/:path*", headers: tokenPageHeaders },
+      { source: "/accept-invitation", headers: tokenPageHeaders },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {
