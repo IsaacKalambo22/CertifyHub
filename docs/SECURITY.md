@@ -15,10 +15,11 @@ This document describes the target controls. As of **Milestone 1** the following
 | Per-request re-validation of status, `sessionVersion` and roles (`resolveActor`) | Implemented (M1), integration-tested |
 | Permission checks `requirePermission()` / `requirePermissionForPage()` | Implemented (M1) |
 | Organisation-scoped role assignments | Implemented (M1), integration-tested |
-| Rate limiting (Postgres-backed, per IP and per account) | Infrastructure implemented (M2 Stage 2: `RateLimiter`, `PostgresRateLimiter`, policies), integration-tested; wired into flows in Stages 3–4 |
-| Self-registration, email verification, password reset, invitations | Planned (M2 Stages 3–4); token models, hashed one-time tokens and SMTP mailer implemented (Stage 2) |
+| Rate limiting (Postgres-backed, per IP and per account) | Implemented for login, registration, verification resend, invitation creation/resend and acceptance (M2 Stage 3), integration-tested; password reset in Stage 4. Per-IP limits need `CLIENT_IP_HEADER` |
+| Self-registration, email verification, invitations | Implemented (M2 Stage 3), integration-tested; the admin invite screen arrives with user administration (Stage 5) |
+| Password reset, password change | Planned (M2 Stage 4) |
 | `users.assign_privileged` and the no-self-escalation policy | Permission seeded and grant policy + concurrency-safe last-SUPER_ADMIN guard implemented and tested (M2 Stage 2); admin use cases and UI in Stage 5 |
-| Audit writes for identity changes | `recordAudit()` with per-event allowlisted metadata implemented and tested (M2 Stage 2); called by the identity use cases from Stage 3 |
+| Audit writes for identity changes | `recordAudit()` with per-event allowlisted metadata (M2 Stage 2); written by registration, verification and invitation use cases in the same transaction (Stage 3) |
 | Common-password check | Planned (M2) — not implemented |
 | HTTP security headers / CSP, `poweredByHeader: false`, `serverActions.allowedOrigins` | Planned (M7, before production) |
 | `pnpm audit` in CI | Planned — CI currently runs lint, typecheck, tests, circular check, build |
@@ -30,7 +31,9 @@ This document describes the target controls. As of **Milestone 1** the following
 - Passwords hashed with **Argon2id** (`@node-rs/argon2`; memory ≥ 19 MiB, iterations ≥ 2, parallelism 1 — OWASP baseline). Minimum length 10, max 128. No composition rules. *A common-password list check is planned (M2) and not yet implemented.*
 - Login errors are generic ("Invalid email or password"); timing is equalised by hashing against a dummy hash when the user doesn't exist.
 - **Rate limiting:** per-IP and per-account on login, registration, password reset and verification endpoints (Postgres-backed counter in MVP; Redis later if needed).
-- **Email verification** required before a self-registered participant can access the portal.
+- **Email verification** is required for the portal **and** admin: an unverified user may sign in, but every page guard (`requireActorForPage`) redirects to `/verify-email` and every action guard (`requireActor`/`requirePermission`) refuses. Accepting an invitation verifies the email.
+- **One-time links** (verification, invitation): the emailed URL hits a route handler that moves the token into a 15-minute `HttpOnly`, `SameSite=Lax` cookie scoped to the page's path and redirects to a clean URL. Opening a link consumes nothing (mail scanners are harmless); the user submits a form, and the server reads the token from the cookie. Tokens never appear in page markup, client JS, history or `Referer`. These pages send `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex` and `Cache-Control: no-store`, and load no third-party resources.
+- **Registration** never reveals whether an address is registered: the response is identical, and the owner of an existing account gets a notice email instead; the same Argon2 work is spent on both paths. Role (`PARTICIPANT`) and organisation are set on the server.
 - **Password reset:** 32-byte random token, stored as SHA-256 hash, 30-minute expiry, single use, all sessions invalidated on success.
 - **Session:** JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS). Max age **8 h for every user** (`src/lib/auth/auth.ts`); Auth.js refreshes the expiry on activity. A longer participant session is not implemented.
 - **Immediate revocation:** the JWT carries `sessionVersion`. Every authenticated request (`getCurrentActor()` → `resolveActor()`, used by `requireActor()`/`requirePermission()` in `src/lib/auth/dal.ts`) re-reads the user's `status`, `sessionVersion` and roles from the DB (cached per request via `React.cache`). A user who is not `ACTIVE`, or whose `sessionVersion` no longer matches the token, is treated as signed out. Role changes take effect on the next request without a bump, because roles are re-read. From M2, deactivation and password change/reset increment `sessionVersion` (the flows that do so arrive in M2).
