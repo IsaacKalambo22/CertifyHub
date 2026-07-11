@@ -32,7 +32,7 @@ const QUESTIONS: { q: string; a: string }[] = [
   },
   {
     q: "Is CertifyHub available today?",
-    a: "CertifyHub is in active development and its capabilities are being released in stages. Secure sign-in and role-based access for existing accounts are available now; registration, participant and programme management, results, certificate issuance and verification follow in upcoming releases.",
+    a: "CertifyHub is in active development and its capabilities are being released in stages. Secure sign-in, participant account registration with email verification and role-based access are available now; participant and programme management, results, certificate issuance and verification follow in upcoming releases.",
   },
 ];
 
