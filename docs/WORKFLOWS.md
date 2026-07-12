@@ -12,6 +12,7 @@ All transitions are enforced by domain policies on the server. Any transition no
 2. Server validates, rate-limits, hashes password, creates `User(status=ACTIVE, emailVerified=null)` with the `PARTICIPANT` role (assigned server-side; never taken from the form). The user can sign in, but the participant portal is blocked until the email is verified.
 3. If a `Participant` in the org has the same email and no linked user, it is **not** linked yet — linking waits for email verification (prevents claiming someone else's record by typing their email).
 4. Verification email sent. On verification: link the matching participant if one exists, otherwise create a new participant record.
+   *Status (M2): registration, verification and the `PARTICIPANT` role are implemented; participant records arrive in M3, so linking/creating the participant on verification is added then.*
 5. Participant can now self-enrol in eligible programmes.
 
 **Admin-created participant**
