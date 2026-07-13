@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,13 +10,26 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/forms/password-input";
 import { loginAction, type LoginState } from "@/lib/auth/actions/session";
 
+/** Fixed messages selected by ?notice=; the query value itself is never rendered. */
+const NOTICES: Record<string, string> = {
+  "invitation-accepted": "Your account is active. Sign in with your new password.",
+};
+
 export function LoginForm() {
-  const callbackUrl = useSearchParams().get("callbackUrl") ?? "";
+  const searchParams = useSearchParams();
+  const callbackUrl = searchParams.get("callbackUrl") ?? "";
+  const notice = NOTICES[searchParams.get("notice") ?? ""];
   const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, {});
 
   return (
     <form action={formAction} className="grid gap-4" noValidate>
       <input type="hidden" name="callbackUrl" value={callbackUrl} />
+      {notice && !state.error && (
+        <Alert role="status">
+          <CheckCircle2 aria-hidden />
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      )}
       {state.error && (
         <Alert variant="destructive">
           <AlertCircle aria-hidden />
