@@ -20,8 +20,8 @@ export function FinalCta() {
             Bring your certification process into one trusted place.
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-pretty text-blue-100">
-            See how CertifyHub moves every participant from results to a certificate anyone can verify. Existing users
-            can sign in today; account registration is on the way.
+            See how CertifyHub moves every participant from results to a certificate anyone can verify. Participants can
+            create an account today.
           </p>
           <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild className="h-11 bg-white px-5 text-[15px] text-primary hover:bg-blue-50">
