@@ -17,6 +17,8 @@ const schema = z.object({
   // Email is optional: without it, sends fail truthfully ("not configured") and the UI offers a resend.
   SMTP_URL: optional(z.string().regex(/^smtps?:\/\/\S+$/, "SMTP_URL must start with smtp:// or smtps://")),
   EMAIL_FROM: optional(z.string().min(3)),
+  // Header set by the trusted reverse proxy with the client IP (e.g. x-real-ip). Unset: per-IP limits are skipped.
+  CLIENT_IP_HEADER: optional(z.string().regex(/^[A-Za-z0-9-]+$/).transform((v) => v.toLowerCase())),
 });
 
 export const env = schema.parse(process.env);
