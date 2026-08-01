@@ -1,8 +1,15 @@
 import "server-only";
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import type {} from "next-auth/jwt";
-import { authenticateWithPassword } from "@/modules/identity/application/authenticate";
+import { rateLimiter } from "@/infrastructure/rate-limit";
+import { getClientIpFrom } from "@/lib/http/request-context";
+import { signInWithPassword } from "@/modules/identity/application/authenticate";
+
+/** Thrown from authorize() so the login form can say "too many attempts" (same for every email). */
+export class TooManySignInAttempts extends CredentialsSignin {
+  code = "rate_limited";
+}
 
 declare module "next-auth" {
   interface User {
@@ -34,9 +41,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Credentials({
       credentials: { email: {}, password: {} },
-      authorize: async (credentials) => {
-        const user = await authenticateWithPassword(credentials);
-        if (!user) return null;
+      authorize: async (credentials, request) => {
+        const result = await signInWithPassword(credentials, { ip: getClientIpFrom(request.headers) }, rateLimiter);
+        if (result.status === "rate_limited") throw new TooManySignInAttempts();
+        if (result.status !== "ok") return null;
+        const { user } = result;
         return { id: user.id, email: user.email, name: user.name, sessionVersion: user.sessionVersion };
       },
     }),
