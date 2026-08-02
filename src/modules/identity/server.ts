@@ -1,13 +1,44 @@
 import "server-only";
+import { env } from "@/config/env";
 import { db } from "@/infrastructure/database/client";
+import { mailer } from "@/infrastructure/email";
+import { rateLimiter } from "@/infrastructure/rate-limit";
+import type { IdentityDeps } from "./application/deps";
 import { PrismaIdentityStore } from "./infrastructure/identity-store";
 
 /**
- * Server-only entry point of the identity module: the database-backed store.
- * Kept out of index.ts so client components can import the module's schemas
- * without pulling in Prisma.
+ * Server-only entry point of the identity module: the database-backed store,
+ * the wired dependencies and the use cases. Kept out of index.ts so client
+ * components can import the module's schemas without pulling in Prisma.
  */
 export const identityStore = new PrismaIdentityStore(db);
 
+export const identityDeps: IdentityDeps = {
+  store: identityStore,
+  mailer,
+  limiter: rateLimiter,
+  appUrl: env.APP_URL,
+  now: () => new Date(),
+};
+
 export type * from "./application/ports";
+export type { ActorRef, IdentityDeps, RequestContext } from "./application/deps";
+export { EmailInUseError } from "./application/errors";
 export { guardLastSuperAdmin, LastSuperAdminError } from "./application/guards";
+export { registerUser, PARTICIPANT_ROLE } from "./application/register-user";
+export type { RegisterResult } from "./application/register-user";
+export { confirmEmailVerification, resendEmailVerification } from "./application/email-verification";
+export type { ConfirmEmailResult, ResendVerificationResult } from "./application/email-verification";
+export {
+  acceptInvitation,
+  inviteUser,
+  previewInvitation,
+  resendInvitation,
+  revokeInvitation,
+} from "./application/invitations";
+export type {
+  AcceptInvitationResult,
+  InvitationPreview,
+  InviteResult,
+  ResendInvitationResult,
+} from "./application/invitations";
