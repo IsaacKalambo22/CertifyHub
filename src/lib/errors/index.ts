@@ -15,6 +15,12 @@ export class UnauthenticatedError extends DomainError {
   }
 }
 
+export class EmailNotVerifiedError extends DomainError {
+  constructor() {
+    super("EMAIL_NOT_VERIFIED", "Verify your email address first.");
+  }
+}
+
 export class ForbiddenError extends DomainError {
   constructor(permission?: string) {
     super("FORBIDDEN", permission ? `Missing permission: ${permission}` : "Not allowed.");
