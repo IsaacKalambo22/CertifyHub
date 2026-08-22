@@ -1,7 +1,7 @@
 "use server";
 
 import { AuthError } from "next-auth";
-import { signIn, signOut } from "@/lib/auth/auth";
+import { signIn, signOut, TooManySignInAttempts } from "@/lib/auth/auth";
 import { safeCallbackPath } from "@/lib/auth/safe-redirect";
 import { loginSchema } from "@/modules/identity";
 
@@ -28,6 +28,9 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
     });
   } catch (error) {
     // signIn throws a redirect on success; only Auth.js errors mean a failed login.
+    if (error instanceof TooManySignInAttempts) {
+      return { email, error: "Too many sign-in attempts. Wait a few minutes and try again." };
+    }
     if (error instanceof AuthError) {
       return { email, error: "Invalid email or password." };
     }
