@@ -42,6 +42,10 @@ export async function assignRole(userId: string, roleKey: RoleKey, organisationI
 /** Removes everything this suite's fixtures created. Audit rows block org deletion (RESTRICT). */
 export async function removeFixtures() {
   await db.$transaction([
+    // Audit rows written for fixture users in the seeded organisation (registration tests).
+    db.auditLog.deleteMany({ where: { actor: { email: { endsWith: `@${FIXTURE_EMAIL_DOMAIN}` } } } }),
+    // Rate-limit counters hold no identifying data; the test database keeps none between files.
+    db.rateLimitBucket.deleteMany({}),
     db.auditLog.deleteMany({ where: { organisation: { slug: { startsWith: FIXTURE_ORG_PREFIX } } } }),
     db.user.deleteMany({ where: { email: { endsWith: `@${FIXTURE_EMAIL_DOMAIN}` } } }),
     db.organisation.deleteMany({ where: { slug: { startsWith: FIXTURE_ORG_PREFIX } } }),
