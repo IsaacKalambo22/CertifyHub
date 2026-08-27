@@ -1,10 +1,11 @@
 import "server-only";
 import { cache } from "react";
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "./auth";
 import { findOrganisationIdBySlug, resolveActor, type Actor } from "./actor";
 import { env } from "@/config/env";
-import { ForbiddenError, UnauthenticatedError } from "@/lib/errors";
+import { EmailNotVerifiedError, ForbiddenError, UnauthenticatedError } from "@/lib/errors";
 import { hasPermissions, type Permission } from "@/lib/permissions";
 
 /**
@@ -22,6 +23,10 @@ export const getCurrentOrganisationId = cache(async (): Promise<string> => {
 
 /** Resolves and re-validates the signed-in user. Null when not signed in or revoked. */
 export const getCurrentActor = cache(async (): Promise<Actor | null> => {
+  // Auth.js generates random values (crypto.getRandomValues) while reading the
+  // session. Under Cache Components that must happen at request time, never
+  // while prerendering: io() suspends during prerender and resolves otherwise.
+  await io();
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return null;
@@ -30,9 +35,22 @@ export const getCurrentActor = cache(async (): Promise<Actor | null> => {
 
 // --- Pages: redirect on failure -------------------------------------------
 
-export async function requireActorForPage(): Promise<Actor> {
+export const VERIFY_EMAIL_PAGE = "/verify-email";
+
+/**
+ * Signed in, email verification not required. Only for the pages an
+ * unverified user must still reach (/verify-email).
+ */
+export async function requireSignedInForPage(): Promise<Actor> {
   const actor = await getCurrentActor();
   if (!actor) redirect("/login");
+  return actor;
+}
+
+/** Signed in with a verified email (portal and admin). Unverified users go to /verify-email. */
+export async function requireActorForPage(): Promise<Actor> {
+  const actor = await requireSignedInForPage();
+  if (!actor.emailVerified) redirect(VERIFY_EMAIL_PAGE);
   return actor;
 }
 
@@ -44,9 +62,17 @@ export async function requirePermissionForPage(...required: Permission[]): Promi
 
 // --- Server Actions / use cases: throw on failure -------------------------
 
-export async function requireActor(): Promise<Actor> {
+/** Signed in, email verification not required (e.g. resending the verification email). */
+export async function requireSignedInActor(): Promise<Actor> {
   const actor = await getCurrentActor();
   if (!actor) throw new UnauthenticatedError();
+  return actor;
+}
+
+/** Signed in with a verified email. */
+export async function requireActor(): Promise<Actor> {
+  const actor = await requireSignedInActor();
+  if (!actor.emailVerified) throw new EmailNotVerifiedError();
   return actor;
 }
 

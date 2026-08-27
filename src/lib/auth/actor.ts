@@ -11,6 +11,8 @@ export type Actor = {
   userId: string;
   email: string;
   name: string | null;
+  /** False until the email address is verified. Most pages and actions require true (see dal.ts). */
+  emailVerified: boolean;
   organisationId: string;
   permissions: ReadonlySet<Permission>;
   roles: readonly string[];
@@ -40,6 +42,7 @@ export async function resolveActor(
       id: true,
       email: true,
       name: true,
+      emailVerified: true,
       status: true,
       sessionVersion: true,
       roles: {
@@ -64,6 +67,7 @@ export async function resolveActor(
     userId: user.id,
     email: user.email,
     name: user.name,
+    emailVerified: user.emailVerified !== null,
     organisationId,
     permissions,
     roles: user.roles.map((r) => r.role.key),
