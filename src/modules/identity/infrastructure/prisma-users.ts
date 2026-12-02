@@ -1,5 +1,6 @@
 import "server-only";
 import { Prisma } from "@/generated/prisma/client";
+import { EmailInUseError } from "../application/errors";
 import type { NewUser, UserRecord, UserRepository, UserStatus } from "../application/ports";
 
 type Tx = Prisma.TransactionClient;
@@ -29,7 +30,16 @@ export class PrismaUserRepository implements UserRepository {
     return this.db.user.findUnique({ where: { email: email.trim().toLowerCase() }, select: userSelect });
   }
 
-  create(input: NewUser): Promise<UserRecord> {
+  async create(input: NewUser): Promise<UserRecord> {
+    try {
+      return await this.createRow(input);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new EmailInUseError();
+      throw error;
+    }
+  }
+
+  private createRow(input: NewUser): Promise<UserRecord> {
     return this.db.user.create({
       data: {
         email: input.email.trim().toLowerCase(),
