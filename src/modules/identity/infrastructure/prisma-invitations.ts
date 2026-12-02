@@ -41,6 +41,13 @@ export class PrismaInvitationRepository implements InvitationRepository {
     return this.db.invitation.findUnique({ where: { tokenHash }, select: invitationSelect });
   }
 
+  findUsableByTokenHash(tokenHash: string, now: Date): Promise<InvitationRecord | null> {
+    return this.db.invitation.findFirst({
+      where: { tokenHash, status: "PENDING", expiresAt: { gt: now } },
+      select: invitationSelect,
+    });
+  }
+
   findLatestPending(organisationId: string, userId: string): Promise<InvitationRecord | null> {
     return this.db.invitation.findFirst({
       where: { organisationId, userId, status: "PENDING" },
