@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { recordAudit } from "@/modules/audit";
 import type { IdentityRepositories, IdentityStore } from "../application/ports";
 import { PrismaInvitationRepository } from "./prisma-invitations";
+import { PrismaOrganisationRepository } from "./prisma-organisations";
 import { PrismaRoleRepository } from "./prisma-roles";
 import { PrismaEmailVerificationTokenRepository, PrismaPasswordResetTokenRepository } from "./prisma-tokens";
 import { PrismaUserRepository } from "./prisma-users";
@@ -14,6 +15,7 @@ function repositoriesFor(tx: Prisma.TransactionClient): IdentityRepositories {
     passwordResetTokens: new PrismaPasswordResetTokenRepository(tx),
     invitations: new PrismaInvitationRepository(tx),
     roles: new PrismaRoleRepository(tx),
+    organisations: new PrismaOrganisationRepository(tx),
     audit: { record: (event) => recordAudit(tx, event) },
   };
 }
