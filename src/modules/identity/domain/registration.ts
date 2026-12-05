@@ -1,0 +1,62 @@
+import { z } from "zod";
+import { newPasswordSchema } from "./credentials";
+
+export const NAME_MAX = 100;
+
+/** A first or last name: trimmed, 1–100 characters, no control characters. */
+export const personNameSchema = (label: string) =>
+  z
+    .string({ error: `Enter your ${label}` })
+    .trim()
+    .min(1, `Enter your ${label}`)
+    .max(NAME_MAX, `Use at most ${NAME_MAX} characters`)
+    .refine((v) => !/[\p{Cc}\p{Cf}]/u.test(v), "Remove unsupported characters");
+
+export const emailSchema = z
+  .string({ error: "Enter a valid email address" })
+  .trim()
+  .toLowerCase()
+  .max(254, "Enter a valid email address")
+  .pipe(z.email("Enter a valid email address"));
+
+const passwordsMatch = {
+  check: (v: { password: string; confirmPassword: string }) => v.password === v.confirmPassword,
+  params: { path: ["confirmPassword"], error: "Passwords do not match" },
+};
+
+/** Self-registration. Role and organisation are never taken from the form. */
+export const registrationSchema = z
+  .object({
+    firstName: personNameSchema("first name"),
+    lastName: personNameSchema("last name"),
+    email: emailSchema,
+    password: newPasswordSchema,
+    confirmPassword: z.string(),
+  })
+  .refine(passwordsMatch.check, passwordsMatch.params);
+export type RegistrationInput = z.infer<typeof registrationSchema>;
+
+/** Setting a password when accepting an invitation. */
+export const acceptInvitationSchema = z
+  .object({ password: newPasswordSchema, confirmPassword: z.string() })
+  .refine(passwordsMatch.check, passwordsMatch.params);
+export type AcceptInvitationInput = z.infer<typeof acceptInvitationSchema>;
+
+/** An administrator's invitation. Role keys are checked against the database and the grant policy. */
+export const invitationSchema = z.object({
+  firstName: personNameSchema("first name"),
+  lastName: personNameSchema("last name"),
+  email: emailSchema,
+  roleKeys: z
+    .array(z.string().regex(/^[A-Z_]{1,64}$/, "Unknown role"))
+    .min(1, "Choose at least one role")
+    .max(10)
+    .transform((keys) => [...new Set(keys)]),
+});
+export type InvitationInput = z.infer<typeof invitationSchema>;
+
+/** Token lifetimes (WORKFLOWS.md: invitations expire after 7 days). */
+export const EMAIL_VERIFICATION_TTL_HOURS = 24;
+export const INVITATION_TTL_HOURS = 7 * 24;
+
+export const hoursFrom = (now: Date, hours: number) => new Date(now.getTime() + hours * 60 * 60 * 1000);
