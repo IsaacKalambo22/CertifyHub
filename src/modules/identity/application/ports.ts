@@ -35,7 +35,7 @@ export interface UserRepository {
   findById(id: string): Promise<UserRecord | null>;
   /** Exact match on the stored (lower-cased) email. */
   findByEmail(email: string): Promise<UserRecord | null>;
-  /** Also sets the display `name` to "firstName lastName". */
+  /** Also sets the display `name` to "firstName lastName". Throws EmailInUseError on a duplicate email. */
   create(input: NewUser): Promise<UserRecord>;
   updateName(id: string, name: { firstName: string; lastName: string }): Promise<void>;
   /** Changing status always increments sessionVersion, ending every session. */
@@ -89,6 +89,8 @@ export interface InvitationRepository {
   }): Promise<InvitationRecord>;
   /** Atomically PENDING → ACCEPTED when unexpired. Null if missing, not pending, expired, or lost a race. */
   consume(tokenHash: string, now: Date): Promise<InvitationRecord | null>;
+  /** A PENDING, unexpired invitation by token hash, without consuming it (for showing the accept page). */
+  findUsableByTokenHash(tokenHash: string, now: Date): Promise<InvitationRecord | null>;
   findLatestPending(organisationId: string, userId: string): Promise<InvitationRecord | null>;
   findById(organisationId: string, invitationId: string): Promise<InvitationRecord | null>;
   /** Revokes one pending invitation in the organisation. False if not found there or not pending. */
@@ -127,6 +129,12 @@ export interface RoleRepository {
   countActiveHolders(roleKey: string, organisationId: string): Promise<number>;
 }
 
+export type OrganisationRecord = { id: string; name: string; slug: string };
+
+export interface OrganisationRepository {
+  findById(id: string): Promise<OrganisationRecord | null>;
+}
+
 export type AuditRecorder = { record(event: AuditEvent): Promise<void> };
 
 export type IdentityRepositories = {
@@ -135,6 +143,7 @@ export type IdentityRepositories = {
   passwordResetTokens: PasswordResetTokenRepository;
   invitations: InvitationRepository;
   roles: RoleRepository;
+  organisations: OrganisationRepository;
   /** Writes in the same transaction as the repositories above. */
   audit: AuditRecorder;
 };
