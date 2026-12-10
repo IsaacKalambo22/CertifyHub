@@ -23,14 +23,14 @@ One Next.js application with strictly separated domain modules. No microservices
 
 | Layer             | Choice                             | Notes                                                        |
 | ----------------- | ---------------------------------- | ------------------------------------------------------------ |
-| Framework         | Next.js 16, App Router             | RSC by default; `proxy.ts` replaces `middleware.ts` in v16   |
+| Framework         | Next.js 16.5, App Router           | Cache Components on; `proxy.ts` replaces `middleware.ts`     |
 | Language          | TypeScript, `strict`               | Plus `noUncheckedIndexedAccess`                              |
 | Package manager   | pnpm                               | Lockfile committed                                           |
 | Styling           | Tailwind CSS v4                    | CSS-first config via `@theme`, `@tailwindcss/postcss`        |
 | Components        | shadcn/ui (+ Tailark for layouts)  | Tailark complements, never replaces, shadcn                  |
-| Auth              | Auth.js (NextAuth v5)              | Pinned exact version; see [ADR-003](ADR/003-authjs-v5.md)    |
+| Auth              | Auth.js (`next-auth@5.0.0-beta.32`) | Pinned exact; see [ADR-003](ADR/003-authjs-v5.md)            |
 | Database          | PostgreSQL 17                      |                                                              |
-| ORM               | Prisma ORM 7                       | Driver adapter (`@prisma/adapter-pg`), `prisma.config.ts`    |
+| ORM               | Prisma ORM 7.10 (pinned)           | `@prisma/adapter-pg`, `prisma.config.ts`; npm `latest` is 8 RC |
 | Validation        | Zod                                | Shared between forms and actions                             |
 | Forms             | React Hook Form                    |                                                              |
 | Tables            | TanStack Table                     | Server-side pagination/filtering                             |
@@ -38,7 +38,7 @@ One Next.js application with strictly separated domain modules. No microservices
 | PDF               | Playwright (Chromium)              | HTML → PDF; [ADR-011](ADR/011-html-pdf-rendering.md)         |
 | QR                | `qrcode`                           |                                                              |
 | Spreadsheets      | ExcelJS (XLSX), Papa Parse (CSV)   |                                                              |
-| Storage           | S3-compatible (MinIO locally)      |                                                              |
+| Storage           | S3-compatible                      | Local service chosen in M5 (`minio/minio` image retired)     |
 | Password hashing  | Argon2id (`@node-rs/argon2`)       |                                                              |
 | Tests             | Vitest, Playwright                 | Integration tests against a real Postgres                    |
 | Deploy            | Docker + Dokploy                   |                                                              |
@@ -77,6 +77,8 @@ PostgreSQL
 - Reads for pages go through `queries/` functions (the Data Access Layer) that also enforce auth and return DTOs — never raw Prisma models — to components.
 - Every DAL module starts with `import "server-only"`.
 - `proxy.ts` is used only for cheap optimistic redirects (e.g. no session cookie → `/login`). It is **not** a security boundary.
+- **Cache Components is enabled.** Anything that reads the session (`cookies()`/`headers()`) must render inside `<Suspense>`. Identity reads use `React.cache` (per request), never `use cache: private`: a browser-cached actor could outlive a revoked session.
+- Pages use `requirePermissionForPage()` (redirects to `/login` or `/forbidden`); actions and use cases use `requirePermission()` (throws). Both live in `src/lib/auth/dal.ts`.
 
 Example — issuing certificates:
 
@@ -195,7 +197,7 @@ Users → Reverse proxy (TLS) → CertifyHub (Next.js, standalone output)
 
 Environments: development, test, production — each with its own DB, storage bucket and secrets. Health endpoint: `GET /api/health` (DB + storage reachability). Docker image uses Next.js `output: "standalone"`; Playwright's Chromium is installed in the image (or a separate render container later).
 
-Local development uses `docker compose` for Postgres, MinIO and Mailpit.
+Local development uses `docker compose` for Postgres (host port **5433**, to avoid clashing with a locally installed Postgres) and Mailpit. Object storage is added in Milestone 5.
 
 ## 8. Milestones
 

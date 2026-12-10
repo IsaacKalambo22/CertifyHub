@@ -1,0 +1,208 @@
+// CertifyHub schema. See docs/DATABASE.md for the full logical model.
+// Milestone 1 covers identity, access control and audit; later milestones add
+// participants, programmes, results, imports and certificates.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Organisations
+// ---------------------------------------------------------------------------
+
+enum OrganisationStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+model Organisation {
+  id        String             @id @default(cuid(2))
+  name      String
+  slug      String             @unique
+  status    OrganisationStatus @default(ACTIVE)
+  settings  Json               @default("{}")
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  userRoles UserRole[]
+  auditLogs AuditLog[]
+
+  @@map("organisation")
+}
+
+// ---------------------------------------------------------------------------
+// Identity (field names kept compatible with Auth.js adapter models)
+// ---------------------------------------------------------------------------
+
+enum UserStatus {
+  ACTIVE
+  INVITED
+  DISABLED
+}
+
+model User {
+  id             String     @id @default(cuid(2))
+  name           String?
+  email          String     @unique
+  emailVerified  DateTime?  @map("email_verified") @db.Timestamptz
+  image          String?
+  passwordHash   String?    @map("password_hash")
+  status         UserStatus @default(ACTIVE)
+  /// Incremented to invalidate every existing session (disable, password or role change).
+  sessionVersion Int        @default(0) @map("session_version")
+  lastLoginAt    DateTime?  @map("last_login_at") @db.Timestamptz
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  accounts            Account[]
+  sessions            Session[]
+  roles               UserRole[]
+  passwordResetTokens PasswordResetToken[]
+  auditLogs           AuditLog[]
+
+  @@map("user")
+}
+
+model Account {
+  id                String  @id @default(cuid(2))
+  userId            String  @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String  @map("provider_account_id")
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Session {
+  id           String   @id @default(cuid(2))
+  sessionToken String   @unique @map("session_token")
+  userId       String   @map("user_id")
+  expires      DateTime @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime @db.Timestamptz
+
+  @@id([identifier, token])
+  @@map("verification_token")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid(2))
+  userId    String    @map("user_id")
+  /// SHA-256 of the raw token; the raw value only ever appears in the email.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_token")
+}
+
+// ---------------------------------------------------------------------------
+// Access control (permission-based RBAC, ADR-004)
+// ---------------------------------------------------------------------------
+
+model Role {
+  id          String  @id @default(cuid(2))
+  key         String  @unique
+  name        String
+  description String?
+  isSystem    Boolean @default(false) @map("is_system")
+
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("role")
+}
+
+model Permission {
+  id          String  @id @default(cuid(2))
+  key         String  @unique
+  description String?
+
+  roles RolePermission[]
+
+  @@map("permission")
+}
+
+model RolePermission {
+  roleId       String @map("role_id")
+  permissionId String @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permission")
+}
+
+model UserRole {
+  userId         String   @map("user_id")
+  roleId         String   @map("role_id")
+  organisationId String   @map("organisation_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId, organisationId])
+  @@index([organisationId])
+  @@index([roleId])
+  @@map("user_role")
+}
+
+// ---------------------------------------------------------------------------
+// Audit (append-only)
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id             String   @id @default(cuid(2))
+  organisationId String   @map("organisation_id")
+  actorId        String?  @map("actor_id")
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String?  @map("entity_id")
+  before         Json?
+  after          Json?
+  metadata       Json     @default("{}")
+  requestId      String?  @map("request_id")
+  ip             String?
+  at             DateTime @default(now()) @db.Timestamptz
+
+  organisation Organisation @relation(fields: [organisationId], references: [id])
+  actor        User?        @relation(fields: [actorId], references: [id])
+
+  @@index([organisationId, at])
+  @@index([entityType, entityId])
+  @@index([actorId, at])
+  @@map("audit_log")
+}
