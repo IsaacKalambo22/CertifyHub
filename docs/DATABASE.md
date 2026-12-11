@@ -1,6 +1,6 @@
 # CertifyHub — Database Design
 
-Status: **Logical model, ready for Prisma schema (Milestone 1–2)** · 2026-12-10
+Status: **Logical model** · 2026-12-10 · §3 and §8 are implemented in `prisma/schema.prisma` (migration `20261210140400_init_identity`); other sections arrive with their milestones.
 
 PostgreSQL is the source of truth. Prisma 7 with the `pg` driver adapter. See [ADR-002](ADR/002-postgresql-prisma.md).
 
@@ -54,7 +54,9 @@ Auth.js adapter tables are kept compatible with `@auth/prisma-adapter` (field na
 
 Tokens (reset, invitation, claim) are stored **hashed** (SHA-256); the raw value only goes in the email.
 
-`User.email` is global (one login per person); membership in an organisation is via `UserRole`.
+`User.email` is global (one login per person); membership in an organisation is via `UserRole`. Lower-casing is done by the application (login schema, seed), not by a database constraint.
+
+**Delete behaviour (implemented, integration-tested):** deleting a user cascades to its `UserRole`, `Account`, `Session` and `PasswordResetToken` rows; deleting an organisation cascades to its `UserRole` rows but is **restricted** while `AuditLog` rows reference it; deleting a user sets `AuditLog.actorId` to null and keeps the entry.
 
 ## 4. Participants, programmes, enrolments
 
@@ -147,7 +149,7 @@ The separate `ResultBatch`/`ResultImportRow` from the blueprint are folded into 
 | -------- | -------------------------------------------------------------------------------------------------- |
 | AuditLog | id, organisationId, actorId?, action (e.g. `participant.updated`), entityType, entityId, before (JSONB)?, after (JSONB)?, metadata (JSONB), requestId, ip?, at |
 
-Append-only. The application DB role has no `UPDATE`/`DELETE` grant on `audit_log` in production. Indexed on `(organisationId, at)`, `(entityType, entityId)`, `(actorId, at)`.
+Append-only by convention: application code only inserts. Revoking `UPDATE`/`DELETE` on `audit_log` from the production application role is *planned (M7) and not yet in a migration*. `requestId` is nullable. Indexed on `(organisationId, at)`, `(entityType, entityId)`, `(actorId, at)`.
 
 ## 9. Indexing notes
 
@@ -158,4 +160,5 @@ Append-only. The application DB role has no `UPDATE`/`DELETE` grant on `audit_lo
 ## 10. Migrations and seed
 
 - `prisma migrate dev` locally; `prisma migrate deploy` in CI/production. Raw SQL (partial indexes, checks, grants) lives in migration files.
-- Seed (`prisma/seed.ts`): one organisation, all permissions, the seven system roles with their permission bundles, one `SUPER_ADMIN` from env vars, the three starter templates. Idempotent (upserts).
+- Seed (`prisma/seed.ts`): one organisation, all permissions, the seven system roles with their permission bundles, one `SUPER_ADMIN` from env vars (`SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`; skipped if unset). Idempotent: re-running changes nothing, and system-role bundles are reset to the catalogue. The three starter templates are added in M5.
+- Production: migrations and seed run from the `migrate` Docker image target, never on app startup ([DEPLOYMENT.md](DEPLOYMENT.md)).

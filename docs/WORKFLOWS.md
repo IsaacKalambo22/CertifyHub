@@ -1,6 +1,6 @@
 # CertifyHub — Workflows and State Machines
 
-Status: **Accepted** · 2026-12-10
+Status: **Accepted** · 2026-12-10 · design; implementation starts in Milestone 2 (identity) and Milestone 3 (participants)
 
 All transitions are enforced by domain policies on the server. Any transition not listed is rejected.
 
@@ -9,7 +9,7 @@ All transitions are enforced by domain policies on the server. Any transition no
 **Self-registration**
 
 1. Visitor submits name, email, password on `/register`.
-2. Server validates, rate-limits, hashes password, creates `User(status=ACTIVE, emailVerified=null)`.
+2. Server validates, rate-limits, hashes password, creates `User(status=ACTIVE, emailVerified=null)` with the `PARTICIPANT` role (assigned server-side; never taken from the form). The user can sign in, but the participant portal is blocked until the email is verified.
 3. If a `Participant` in the org has the same email and no linked user, it is **not** linked yet — linking waits for email verification (prevents claiming someone else's record by typing their email).
 4. Verification email sent. On verification: link the matching participant if one exists, otherwise create a new participant record.
 5. Participant can now self-enrol in eligible programmes.
@@ -18,7 +18,7 @@ All transitions are enforced by domain policies on the server. Any transition no
 
 1. Registrar creates the participant (form or import). No login account is created.
 2. Optionally: "Invite to portal" → sends a claim invitation (hashed token, 7-day expiry).
-3. Recipient opens the link, sets a password; `User` is created (or an existing user with that email is reused) and linked.
+3. Recipient opens the link, sets a password; `User` is created (or an existing user with that email is reused) and linked. Accepting the invitation verifies the email.
 
 **Duplicate handling**
 

@@ -1,6 +1,6 @@
 # CertifyHub — Technical Architecture
 
-Status: **Accepted for Milestone 1** · 2026-12-10
+Status: **Accepted** · 2026-12-10 · implementation notes updated 2026-12-11 (Milestone 1 complete)
 
 ## 1. Style: modular monolith
 
@@ -24,9 +24,9 @@ One Next.js application with strictly separated domain modules. No microservices
 | Layer             | Choice                             | Notes                                                        |
 | ----------------- | ---------------------------------- | ------------------------------------------------------------ |
 | Framework         | Next.js 16.5, App Router           | Cache Components on; `proxy.ts` replaces `middleware.ts`     |
-| Language          | TypeScript, `strict`               | Plus `noUncheckedIndexedAccess`                              |
+| Language          | TypeScript, `strict`               |                                                              |
 | Package manager   | pnpm                               | Lockfile committed                                           |
-| Styling           | Tailwind CSS v4                    | CSS-first config via `@theme`, `@tailwindcss/postcss`        |
+| Styling           | Tailwind CSS v4                    | CSS-first config via `@theme`, `@tailwindcss/turbopack` loader |
 | Components        | shadcn/ui (+ Tailark for layouts)  | Tailark complements, never replaces, shadcn                  |
 | Auth              | Auth.js (`next-auth@5.0.0-beta.32`) | Pinned exact; see [ADR-003](ADR/003-authjs-v5.md)            |
 | Database          | PostgreSQL 17                      |                                                              |
@@ -40,10 +40,13 @@ One Next.js application with strictly separated domain modules. No microservices
 | Spreadsheets      | ExcelJS (XLSX), Papa Parse (CSV)   |                                                              |
 | Storage           | S3-compatible                      | Local service chosen in M5 (`minio/minio` image retired)     |
 | Password hashing  | Argon2id (`@node-rs/argon2`)       |                                                              |
-| Tests             | Vitest, Playwright                 | Integration tests against a real Postgres                    |
+| Tests             | Vitest (unit + integration), Playwright (E2E, from M2) | Integration tests against a real Postgres       |
+| Architecture checks | ESLint `no-restricted-imports`, madge | Module boundaries; no circular imports                  |
 | Deploy            | Docker + Dokploy                   |                                                              |
 
 Major versions are frozen for the MVP. Upgrades go through an ADR.
+
+Libraries are installed in the milestone that first uses them. As of Milestone 1, React Hook Form, TanStack Table, Playwright, `qrcode`, ExcelJS and Papa Parse are chosen but **not yet installed**.
 
 ## 3. Request flow
 
@@ -78,14 +81,13 @@ PostgreSQL
 - Every DAL module starts with `import "server-only"`.
 - `proxy.ts` is used only for cheap optimistic redirects (e.g. no session cookie → `/login`). It is **not** a security boundary.
 - **Cache Components is enabled.** Anything that reads the session (`cookies()`/`headers()`) must render inside `<Suspense>`. Identity reads use `React.cache` (per request), never `use cache: private`: a browser-cached actor could outlive a revoked session.
-- Pages use `requirePermissionForPage()` (redirects to `/login` or `/forbidden`); actions and use cases use `requirePermission()` (throws). Both live in `src/lib/auth/dal.ts`.
+- Pages use `requirePermissionForPage()` (redirects to `/login` or `/forbidden`); actions and use cases use `requireActor()` / `requirePermission()` (throw `UnauthenticatedError` / `ForbiddenError`). All live in `src/lib/auth/dal.ts`, which wraps the framework-free `resolveActor()` in `src/lib/auth/actor.ts` (re-reads status, session version and organisation-scoped roles from the database on every request).
 
 Example — issuing certificates:
 
 ```
 approveIssuanceBatchAction(input)
-  → session = requireSession()
-  → requirePermission(session, "certificates.issue")
+  → actor = await requirePermission("certificates.issue")   // authenticates + authorises
   → parsed = approveBatchSchema.parse(input)
   → approveIssuanceBatch(ctx, parsed)          // use case
        → load batch (org-scoped, FOR UPDATE)
@@ -140,11 +142,13 @@ modules/<name>/
 - A module imports another module **only through its `index.ts`**. No deep imports. (Enforced with ESLint `no-restricted-imports` / boundaries rules.)
 - `certificates` depends on a narrow `EligibilitySource` contract exposed by `results`, not on its internals.
 - `infrastructure/` implements interfaces declared by modules; modules never import a concrete SDK (S3, Playwright, email) directly.
-- No circular dependencies (checked in CI with `madge --circular`).
+- No circular dependencies: `pnpm check:circular` (madge, config in `.madgerc`; type-only imports ignored, generated Prisma client excluded) runs locally and in CI.
 
 ## 5. Cross-cutting concerns
 
 ### Request context
+
+*Planned — introduced with the first use cases that need it (Milestone 2). Today the `Actor` returned by `requireActor()` carries `userId`, `organisationId` and `permissions`.*
 
 Every use case receives a `Ctx`:
 
@@ -161,15 +165,15 @@ type Ctx = {
 
 ### Errors
 
-Domain errors are typed (`DomainError` with a stable `code`). Actions map them to a `Result<T>` shape `{ ok: true, data } | { ok: false, code, message, fieldErrors? }`. Unexpected errors are logged with `requestId` and surfaced as a generic message.
+Domain errors are typed (`DomainError` with a stable `code`). Actions map them to the `ActionResult<T>` shape (`src/lib/errors`) `{ ok: true, data } | { ok: false, code, message, fieldErrors? }`. Unexpected errors are logged with `requestId` and surfaced as a generic message.
 
 ### Audit
 
-`audit.record(tx, { action, entityType, entityId, before?, after?, metadata })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Secrets, tokens and password hashes are never written.
+*Planned for Milestone 2 (the `AuditLog` table exists; no code writes to it yet).* `audit.record(tx, { action, entityType, entityId, before?, after?, metadata })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Secrets, tokens and password hashes are never written.
 
 ### Configuration
 
-`src/config/env.ts` parses `process.env` with Zod at boot and fails fast. Nothing else reads `process.env`.
+`src/config/env.ts` parses `process.env` with Zod when first imported and fails fast. No other application code under `src/` reads `process.env` (Auth.js reads `AUTH_SECRET`/`AUTH_URL` itself; `prisma.config.ts` and `prisma/seed.ts` read `DATABASE_URL` and seed variables). Because the parse runs when server modules load, `next build` also needs these variables; the Dockerfile supplies build-only placeholders (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ### Background work
 
@@ -190,12 +194,12 @@ Pipeline: approved item → immutable data snapshot → template render (HTML fr
 ```
 Users → Reverse proxy (TLS) → CertifyHub (Next.js, standalone output)
                                   ├── PostgreSQL
-                                  ├── S3-compatible storage
-                                  ├── Email provider
+                                  ├── S3-compatible storage   (Milestone 5)
+                                  ├── Email provider          (Milestone 2)
                                   └── Logs / error tracking
 ```
 
-Environments: development, test, production — each with its own DB, storage bucket and secrets. Health endpoint: `GET /api/health` (DB + storage reachability). Docker image uses Next.js `output: "standalone"`; Playwright's Chromium is installed in the image (or a separate render container later).
+Environments: development, test, production — each with its own DB and secrets (and storage bucket from M5). Health endpoint: `GET /api/health` checks **database reachability only** (`200 {status:"ok"}` / `503 {status:"degraded"}`); storage is added to it when storage exists. The production image (`Dockerfile`) is built from Next.js `output: "standalone"`, runs as a non-root user and never runs migrations on startup; a separate `migrate` image target applies migrations as a deliberate deployment step. See [DEPLOYMENT.md](DEPLOYMENT.md). Chromium for PDF rendering is added in M5 (in the image or a separate render container).
 
 Local development uses `docker compose` for Postgres (host port **5433**, to avoid clashing with a locally installed Postgres) and Mailpit. Object storage is added in Milestone 5.
 
@@ -224,6 +228,16 @@ Rule: every milestone builds, passes lint/typecheck/tests and is reviewed before
 | E2E         | Full participant-to-certificate journey (Playwright)                   |
 | Security    | Access control, IDOR, invalid tokens, upload abuse, formula injection  |
 | Performance | 500+ row imports, batch issuance                                       |
+
+**How tests run today (Milestone 1)**
+
+| Command | What it runs |
+| ------- | ------------ |
+| `pnpm test:unit` | `tests/unit/**` and `src/**/*.test.ts`; no database |
+| `pnpm test:integration` | `tests/integration/**` against real PostgreSQL |
+| `pnpm test` | both Vitest projects |
+
+Integration tests use **only** `TEST_DATABASE_URL`, which must name the database `certifyhub_test` (checked from the URL and again with `SELECT current_database()` before anything runs; there is no fallback to `DATABASE_URL`). Global setup applies migrations and runs the real seed; fixtures are marked (`*@it.certifyhub.test`, `it-*` organisation slugs) and removed after each file and at the end of the run. CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit, integration, circular-import check and build on every push and pull request to `main`. E2E (Playwright) starts in Milestone 2.
 
 Critical E2E scenarios (MVP gate):
 

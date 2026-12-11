@@ -4,16 +4,36 @@ Status: **Accepted** · 2026-12-10
 
 Security is part of the architecture, not a final phase. This document is the reference for reviews.
 
+## 0. Implementation status
+
+This document describes the target controls. As of **Milestone 1** the following are implemented and tested; everything else below is design, scheduled for the milestone shown.
+
+| Control | Status |
+| ------- | ------ |
+| Credentials sign-in (Auth.js v5, JWT), generic login errors, timing equalisation | Implemented (M1) |
+| Argon2id hashing (m=19 MiB, t=2, p=1); password length 10–128 | Implemented (M1) |
+| Per-request re-validation of status, `sessionVersion` and roles (`resolveActor`) | Implemented (M1), integration-tested |
+| Permission checks `requirePermission()` / `requirePermissionForPage()` | Implemented (M1) |
+| Organisation-scoped role assignments | Implemented (M1), integration-tested |
+| Rate limiting (Postgres-backed, per IP and per account) | Planned (M2) |
+| Self-registration, email verification, password reset, invitations | Planned (M2) |
+| `users.assign_privileged` and the no-self-escalation policy | Planned (M2) |
+| Audit writes for identity changes | Planned (M2) — table exists, nothing writes yet |
+| Common-password check | Planned (M2) — not implemented |
+| HTTP security headers / CSP, `poweredByHeader: false`, `serverActions.allowedOrigins` | Planned (M7, before production) |
+| `pnpm audit` in CI | Planned — CI currently runs lint, typecheck, tests, circular check, build |
+| Upload, verification, PDF and public-page controls | Planned (M3–M6) |
+
 ## 1. Authentication
 
 - Auth.js v5 with the Credentials provider (email + password). See [ADR-003](ADR/003-authjs-v5.md).
-- Passwords hashed with **Argon2id** (`@node-rs/argon2`; memory ≥ 19 MiB, iterations ≥ 2, parallelism 1 — OWASP baseline). Minimum length 10, max 128, checked against a common-password list. No composition rules.
+- Passwords hashed with **Argon2id** (`@node-rs/argon2`; memory ≥ 19 MiB, iterations ≥ 2, parallelism 1 — OWASP baseline). Minimum length 10, max 128. No composition rules. *A common-password list check is planned (M2) and not yet implemented.*
 - Login errors are generic ("Invalid email or password"); timing is equalised by hashing against a dummy hash when the user doesn't exist.
 - **Rate limiting:** per-IP and per-account on login, registration, password reset and verification endpoints (Postgres-backed counter in MVP; Redis later if needed).
 - **Email verification** required before a self-registered participant can access the portal.
 - **Password reset:** 32-byte random token, stored as SHA-256 hash, 30-minute expiry, single use, all sessions invalidated on success.
-- **Session:** JWT in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie. Max age 8 h for staff, 7 d for participants, rolling.
-- **Immediate revocation:** the JWT carries `sessionVersion`. Every authenticated request (`requireSession()` in the DAL) re-reads the user's `status` and `sessionVersion` from the DB (cached per request via `React.cache`). Deactivation, password change or role change increments `sessionVersion`, killing all existing sessions.
+- **Session:** JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS). Max age **8 h for every user** (`src/lib/auth/auth.ts`); Auth.js refreshes the expiry on activity. A longer participant session is not implemented.
+- **Immediate revocation:** the JWT carries `sessionVersion`. Every authenticated request (`getCurrentActor()` → `resolveActor()`, used by `requireActor()`/`requirePermission()` in `src/lib/auth/dal.ts`) re-reads the user's `status`, `sessionVersion` and roles from the DB (cached per request via `React.cache`). A user who is not `ACTIVE`, or whose `sessionVersion` no longer matches the token, is treated as signed out. Role changes take effect on the next request without a bump, because roles are re-read. From M2, deactivation and password change/reset increment `sessionVersion` (the flows that do so arrive in M2).
 - Password field: the Eye/EyeOff toggle switches `type` between `password` and `text` only; `autocomplete="current-password"`/`"new-password"` stays set; the toggle is a real `<button type="button">` with `aria-label` and `aria-pressed`.
 
 ## 2. Authorisation
@@ -46,7 +66,7 @@ users.manage       settings.manage      audit.read           reports.read
 | Role                  | Permissions                                                                   |
 | --------------------- | ----------------------------------------------------------------------------- |
 | SUPER_ADMIN           | all                                                                           |
-| ADMIN                 | all; cannot grant or alter `SUPER_ADMIN` assignments (policy check)           |
+| ADMIN                 | all (M2: all except `users.assign_privileged`, so it cannot grant `ADMIN`/`SUPER_ADMIN`) |
 | PROGRAMME_MANAGER     | programmes.*, enrolments.*, participants.read, results.read, reports.read     |
 | REGISTRAR             | participants.*, enrolments.*, programmes.read                                 |
 | RESULTS_OFFICER       | results.read/import/update, enrolments.read, participants.read, programmes.read |
@@ -58,7 +78,7 @@ users.manage       settings.manage      audit.read           reports.read
 ## 3. Server Actions and CSRF
 
 - Server Actions are treated as public POST endpoints: auth + permission + Zod validation in each one.
-- Next.js checks the `Origin` header against the host for Server Actions; behind the reverse proxy, `serverActions.allowedOrigins` is set explicitly to the production domain.
+- Next.js checks the `Origin` header against the host for Server Actions; behind the reverse proxy, `serverActions.allowedOrigins` must be set explicitly to the production domain (*not yet configured; required before production, M7*).
 - Auth.js provides CSRF tokens for its own routes.
 - No state-changing `GET` route handlers.
 
@@ -89,6 +109,8 @@ users.manage       settings.manage      audit.read           reports.read
 
 ## 7. HTTP hardening
 
+*Planned (M7, before production). None of the following is configured yet.*
+
 - HTTPS only; HSTS.
 - CSP with nonces (`script-src 'self' 'nonce-…'`), `frame-ancestors 'none'`, `object-src 'none'`.
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` minimal.
@@ -104,7 +126,8 @@ users.manage       settings.manage      audit.read           reports.read
 
 - Secrets only via environment variables; `.env*` ignored by git except `.env.example`.
 - Separate credentials per environment. `AUTH_SECRET` ≥ 32 bytes random.
-- Dependency audit (`pnpm audit`) and lockfile review in CI.
+- CI installs with `--frozen-lockfile` and uses no repository secrets (`AUTH_SECRET` is generated per run; the Postgres service uses throwaway credentials). A dependency audit (`pnpm audit`) step is planned, not yet in CI.
+- `.dockerignore` keeps `.env*` out of the Docker build context, so no env file reaches any image.
 
 ## 10. Security test checklist (per milestone)
 

@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, types, tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        # Throwaway credentials for an ephemeral CI container; not a secret.
+        env:
+          POSTGRES_USER: certifyhub
+          POSTGRES_PASSWORD: certifyhub
+          POSTGRES_DB: certifyhub_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U certifyhub -d certifyhub_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      APP_URL: http://localhost:3000
+      ORGANISATION_SLUG: default
+      # CI has no development database: both URLs point at the disposable test database.
+      DATABASE_URL: postgresql://certifyhub:certifyhub@localhost:5432/certifyhub_test
+      TEST_DATABASE_URL: postgresql://certifyhub:certifyhub@localhost:5432/certifyhub_test
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up pnpm (version from package.json "packageManager")
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Generate a per-run AUTH_SECRET
+        run: echo "AUTH_SECRET=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schema
+        run: pnpm exec prisma validate
+
+      - name: Generate Prisma client
+        run: pnpm exec prisma generate
+
+      - name: Apply migrations to the test database
+        run: pnpm exec prisma migrate deploy
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      - name: Integration tests (PostgreSQL)
+        run: pnpm test:integration
+
+      - name: Circular dependency check
+        run: pnpm check:circular
+
+      - name: Production build
+        run: pnpm build

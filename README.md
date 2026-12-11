@@ -4,7 +4,7 @@ Certificate management, issuance and verification platform.
 
 CertifyHub manages the credential lifecycle for externally delivered training: participant registration, programme enrolment, results, approval-based certificate issuance, and public verification by QR code or link.
 
-> **Status:** Milestone 1 (engineering foundation): docs, app shell, database, authentication and permission layer in place.
+> **Status:** Milestone 1 (engineering foundation) complete: docs, app shell, database, authentication and permission layer, PostgreSQL integration tests, CI, production Docker image, circular-import check.
 
 ## Documentation
 
@@ -15,6 +15,7 @@ CertifyHub manages the credential lifecycle for externally delivered training: p
 | [docs/DATABASE.md](docs/DATABASE.md) | Logical data model, constraints, indexes |
 | [docs/SECURITY.md](docs/SECURITY.md) | Authentication, authorisation, file and HTTP security |
 | [docs/WORKFLOWS.md](docs/WORKFLOWS.md) | Registration, import, results, issuance and verification flows |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker images, release procedure, health check, CI |
 | [docs/ADR/](docs/ADR/README.md) | Architecture decision records |
 
 ## Stack
@@ -28,7 +29,7 @@ Requirements: Node 24+, pnpm 10, Docker.
 ```bash
 pnpm install
 cp .env.example .env          # then set AUTH_SECRET (openssl rand -base64 32) and SEED_ADMIN_*
-docker compose up -d          # Postgres on :5433, Mailpit UI on :8025
+docker compose up -d          # Postgres on :5433 (creates certifyhub + certifyhub_test), Mailpit UI on :8025
 pnpm prisma migrate dev       # apply migrations + generate the client
 pnpm prisma db seed           # organisation, permissions, roles, super admin
 pnpm dev                      # http://localhost:3000
@@ -44,7 +45,14 @@ Sign in at `/login` with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 | `pnpm build` / `pnpm start` | Production build / server |
 | `pnpm lint` | ESLint, including module-boundary rules |
 | `pnpm typecheck` | Generate route types and run `tsc` |
-| `pnpm test` | Unit tests (Vitest) |
+| `pnpm test:unit` | Unit tests (Vitest), no database |
+| `pnpm test:integration` | Integration tests against `certifyhub_test` (needs `docker compose up -d` and `TEST_DATABASE_URL`) |
+| `pnpm test` | Both test projects |
+| `pnpm check:circular` | Fails on circular imports in `src/` (madge) |
+
+`certifyhub_test` is created by `docker/postgres/init` the first time the Postgres volume is initialised. If your volume predates that script, create it once: `docker compose exec postgres createdb -U certifyhub certifyhub_test`. Integration tests apply migrations and the seed to it themselves and refuse to run against any other database.
+
+CI (`.github/workflows/ci.yml`) runs all of the above plus `prisma validate` and the build on pushes and pull requests to `main`. Deployment: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Project layout
 
@@ -58,4 +66,6 @@ src/
 prisma/             schema, migrations, seed
 docs/               product and architecture documentation
 tests/unit/         Vitest unit tests
+tests/integration/  Vitest integration tests (real PostgreSQL)
+Dockerfile          production image (runner) + migrate image
 ```
