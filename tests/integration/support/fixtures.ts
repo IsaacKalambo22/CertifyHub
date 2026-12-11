@@ -1,0 +1,46 @@
+import { randomUUID } from "node:crypto";
+import { db } from "@/infrastructure/database/client";
+import { hashPassword } from "@/infrastructure/security/password";
+import type { RoleKey } from "@/lib/permissions";
+import type { UserStatus } from "@/generated/prisma/client";
+import { FIXTURE_EMAIL_DOMAIN, FIXTURE_ORG_PREFIX, SEED_ORG_SLUG } from "./constants";
+
+const suffix = () => randomUUID().slice(0, 8);
+
+export const fixtureEmail = (label: string) => `${label}-${suffix()}@${FIXTURE_EMAIL_DOMAIN}`;
+
+export async function seededOrganisationId(): Promise<string> {
+  return (await db.organisation.findUniqueOrThrow({ where: { slug: SEED_ORG_SLUG } })).id;
+}
+
+export function createOrganisation() {
+  const slug = `${FIXTURE_ORG_PREFIX}${suffix()}`;
+  return db.organisation.create({ data: { slug, name: `Integration ${slug}` } });
+}
+
+export async function createUser(
+  options: { email?: string; password?: string; status?: UserStatus; name?: string } = {},
+) {
+  return db.user.create({
+    data: {
+      email: options.email ?? fixtureEmail("user"),
+      name: options.name ?? "Integration User",
+      status: options.status ?? "ACTIVE",
+      passwordHash: options.password ? await hashPassword(options.password) : null,
+    },
+  });
+}
+
+export async function assignRole(userId: string, roleKey: RoleKey, organisationId: string) {
+  const role = await db.role.findUniqueOrThrow({ where: { key: roleKey } });
+  return db.userRole.create({ data: { userId, roleId: role.id, organisationId } });
+}
+
+/** Removes everything this suite's fixtures created. Audit rows block org deletion (RESTRICT). */
+export async function removeFixtures() {
+  await db.$transaction([
+    db.auditLog.deleteMany({ where: { organisation: { slug: { startsWith: FIXTURE_ORG_PREFIX } } } }),
+    db.user.deleteMany({ where: { email: { endsWith: `@${FIXTURE_EMAIL_DOMAIN}` } } }),
+    db.organisation.deleteMany({ where: { slug: { startsWith: FIXTURE_ORG_PREFIX } } }),
+  ]);
+}
