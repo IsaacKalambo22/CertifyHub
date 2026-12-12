@@ -117,7 +117,7 @@ src/
 │   └── notifications/  reports/   audit/
 ├── infrastructure/           # adapters to the outside world
 │   ├── database/   storage/   pdf/   qr/   spreadsheet/   email/   security/
-├── components/{ui,shared,forms,tables,layouts}
+├── components/{ui,shared,forms,tables,layouts,marketing}
 ├── lib/{auth,permissions,validation,errors,constants,utils}
 ├── config/                   # env parsing (Zod), app constants
 └── types/

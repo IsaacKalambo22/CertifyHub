@@ -5,6 +5,7 @@ Certificate management, issuance and verification platform.
 CertifyHub manages the credential lifecycle for externally delivered training: participant registration, programme enrolment, results, approval-based certificate issuance, and public verification by QR code or link.
 
 > **Status:** Milestone 1 (engineering foundation) complete: docs, app shell, database, authentication and permission layer, PostgreSQL integration tests, CI, production Docker image, circular-import check.
+> Milestone 1.5 adds the public homepage (`/`): product presentation only; capabilities shown there are described as in development until their milestones ship.
 
 ## Documentation
 
@@ -58,7 +59,7 @@ CI (`.github/workflows/ci.yml`) runs all of the above plus `prisma validate` and
 
 ```
 src/
-  app/              routes only (admin, portal, auth, public, api)
+  app/              routes only (marketing homepage, admin, portal, auth, api)
   modules/          business modules: domain / application / queries / actions
   infrastructure/   database, security and other adapters
   lib/              auth (Auth.js + DAL), permissions, errors
