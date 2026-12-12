@@ -13,7 +13,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} h-full antialiased`}>
+    <html
+      lang="en"
+      className={`${sans.variable} ${mono.variable} h-full scroll-pt-20 antialiased motion-safe:scroll-smooth`}
+    >
       <body className="flex min-h-full flex-col bg-background text-foreground">
         {children}
         <Toaster />
