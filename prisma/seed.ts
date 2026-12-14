@@ -50,6 +50,8 @@ async function main() {
       (await db.user.create({
         data: {
           email,
+          firstName: "Super",
+          lastName: "Administrator",
           name: "Super Administrator",
           emailVerified: new Date(),
           passwordHash: await hash(password, {

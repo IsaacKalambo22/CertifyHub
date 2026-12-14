@@ -1,6 +1,7 @@
 // CertifyHub schema. See docs/DATABASE.md for the full logical model.
-// Milestone 1 covers identity, access control and audit; later milestones add
-// participants, programmes, results, imports and certificates.
+// Milestones 1-2 cover identity, access control, account tokens, rate limiting
+// and audit; later milestones add participants, programmes, results, imports
+// and certificates.
 
 generator client {
   provider = "prisma-client"
@@ -29,8 +30,9 @@ model Organisation {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz
 
-  userRoles UserRole[]
-  auditLogs AuditLog[]
+  userRoles   UserRole[]
+  auditLogs   AuditLog[]
+  invitations Invitation[]
 
   @@map("organisation")
 }
@@ -47,6 +49,9 @@ enum UserStatus {
 
 model User {
   id             String     @id @default(cuid(2))
+  firstName      String     @map("first_name")
+  lastName       String     @map("last_name")
+  /// Display name kept for Auth.js compatibility; always "firstName lastName" (set by the application).
   name           String?
   email          String     @unique
   emailVerified  DateTime?  @map("email_verified") @db.Timestamptz
@@ -59,11 +64,14 @@ model User {
   createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime   @updatedAt @map("updated_at") @db.Timestamptz
 
-  accounts            Account[]
-  sessions            Session[]
-  roles               UserRole[]
-  passwordResetTokens PasswordResetToken[]
-  auditLogs           AuditLog[]
+  accounts                Account[]
+  sessions                Session[]
+  roles                   UserRole[]
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  invitations             Invitation[]             @relation("InvitedUser")
+  invitationsSent         Invitation[]             @relation("InvitedBy")
+  auditLogs               AuditLog[]
 
   @@map("user")
 }
@@ -125,6 +133,53 @@ model PasswordResetToken {
   @@map("password_reset_token")
 }
 
+/// Application email verification (Auth.js VerificationToken is not used: it stores raw tokens).
+model EmailVerificationToken {
+  id        String    @id @default(cuid(2))
+  userId    String    @map("user_id")
+  /// The address being verified, so a token cannot verify a different (later) email.
+  email     String
+  /// SHA-256 of the raw token; the raw value only ever appears in the email.
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_token")
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+/// An administrator's invitation for an INVITED user to set a password and join an organisation.
+model Invitation {
+  id             String           @id @default(cuid(2))
+  organisationId String           @map("organisation_id")
+  userId         String           @map("user_id")
+  email          String
+  /// SHA-256 of the raw token; the raw value only ever appears in the email.
+  tokenHash      String           @unique @map("token_hash")
+  invitedById    String?          @map("invited_by_id")
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz
+  acceptedAt     DateTime?        @map("accepted_at") @db.Timestamptz
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  user         User         @relation("InvitedUser", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([organisationId, status])
+  @@index([userId])
+  @@map("invitation")
+}
+
 // ---------------------------------------------------------------------------
 // Access control (permission-based RBAC, ADR-004)
 // ---------------------------------------------------------------------------
@@ -178,6 +233,21 @@ model UserRole {
   @@index([organisationId])
   @@index([roleId])
   @@map("user_role")
+}
+
+// ---------------------------------------------------------------------------
+// Rate limiting (fixed window; shared by every app instance)
+// ---------------------------------------------------------------------------
+
+model RateLimitBucket {
+  /// SHA-256 of "<policy>:<subject>"; raw IPs and emails are never stored.
+  key         String   @id
+  windowStart DateTime @map("window_start") @db.Timestamptz
+  count       Int
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz
+
+  @@index([expiresAt])
+  @@map("rate_limit_bucket")
 }
 
 // ---------------------------------------------------------------------------

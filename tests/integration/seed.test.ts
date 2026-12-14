@@ -27,9 +27,9 @@ describe("seed (prisma/seed.ts against the test database)", () => {
     expect(org?.status).toBe("ACTIVE");
   });
 
-  it("creates exactly the 25 catalogue permissions", async () => {
+  it("creates exactly the 26 catalogue permissions", async () => {
     const { permissions } = await snapshot();
-    expect(permissions).toHaveLength(25);
+    expect(permissions).toHaveLength(26);
     expect(permissions).toEqual([...ALL_PERMISSIONS].sort());
   });
 

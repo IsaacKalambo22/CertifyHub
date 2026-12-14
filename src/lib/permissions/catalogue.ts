@@ -25,6 +25,7 @@ export const PERMISSIONS = {
   "certificates.reissue": "Reissue certificates",
   "templates.manage": "Manage certificate templates",
   "users.manage": "Manage users and role assignments",
+  "users.assign_privileged": "Grant or revoke the ADMIN and SUPER_ADMIN roles",
   "settings.manage": "Manage organisation settings",
   "audit.read": "View audit logs",
   "reports.read": "View and export reports",
@@ -46,6 +47,9 @@ export const ROLE_KEYS = [
 
 export type RoleKey = (typeof ROLE_KEYS)[number];
 
+/** Roles that only an actor holding `users.assign_privileged` may grant or revoke (ADR-004, M2). */
+export const PRIVILEGED_ROLE_KEYS: readonly RoleKey[] = ["SUPER_ADMIN", "ADMIN"];
+
 type RoleDefinition = { name: string; description: string; permissions: readonly Permission[] };
 
 /** Default permission bundles. See docs/SECURITY.md §2. */
@@ -58,7 +62,8 @@ export const ROLES: Record<RoleKey, RoleDefinition> = {
   ADMIN: {
     name: "Administrator",
     description: "Organisation administration",
-    permissions: ALL_PERMISSIONS,
+    // Everything except granting privileged roles, so an ADMIN can never create another ADMIN or SUPER_ADMIN.
+    permissions: ALL_PERMISSIONS.filter((p) => p !== "users.assign_privileged"),
   },
   PROGRAMME_MANAGER: {
     name: "Programme manager",
