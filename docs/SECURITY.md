@@ -15,10 +15,10 @@ This document describes the target controls. As of **Milestone 1** the following
 | Per-request re-validation of status, `sessionVersion` and roles (`resolveActor`) | Implemented (M1), integration-tested |
 | Permission checks `requirePermission()` / `requirePermissionForPage()` | Implemented (M1) |
 | Organisation-scoped role assignments | Implemented (M1), integration-tested |
-| Rate limiting (Postgres-backed, per IP and per account) | Planned (M2) |
-| Self-registration, email verification, password reset, invitations | Planned (M2) |
-| `users.assign_privileged` and the no-self-escalation policy | Planned (M2) |
-| Audit writes for identity changes | Planned (M2) — table exists, nothing writes yet |
+| Rate limiting (Postgres-backed, per IP and per account) | Infrastructure implemented (M2 Stage 2: `RateLimiter`, `PostgresRateLimiter`, policies), integration-tested; wired into flows in Stages 3–4 |
+| Self-registration, email verification, password reset, invitations | Planned (M2 Stages 3–4); token models, hashed one-time tokens and SMTP mailer implemented (Stage 2) |
+| `users.assign_privileged` and the no-self-escalation policy | Permission seeded and grant policy + concurrency-safe last-SUPER_ADMIN guard implemented and tested (M2 Stage 2); admin use cases and UI in Stage 5 |
+| Audit writes for identity changes | `recordAudit()` with per-event allowlisted metadata implemented and tested (M2 Stage 2); called by the identity use cases from Stage 3 |
 | Common-password check | Planned (M2) — not implemented |
 | HTTP security headers / CSP, `poweredByHeader: false`, `serverActions.allowedOrigins` | Planned (M7, before production) |
 | `pnpm audit` in CI | Planned — CI currently runs lint, typecheck, tests, circular check, build |
@@ -58,7 +58,8 @@ enrolments.read    enrolments.manage
 results.read       results.import       results.update       results.approve
 certificates.read  certificates.review  certificates.issue   certificates.revoke  certificates.reissue
 templates.manage
-users.manage       settings.manage      audit.read           reports.read
+users.manage       users.assign_privileged
+settings.manage    audit.read           reports.read
 ```
 
 ### Default role bundles
@@ -66,7 +67,7 @@ users.manage       settings.manage      audit.read           reports.read
 | Role                  | Permissions                                                                   |
 | --------------------- | ----------------------------------------------------------------------------- |
 | SUPER_ADMIN           | all                                                                           |
-| ADMIN                 | all (M2: all except `users.assign_privileged`, so it cannot grant `ADMIN`/`SUPER_ADMIN`) |
+| ADMIN                 | all except `users.assign_privileged`, so it cannot grant `ADMIN`/`SUPER_ADMIN` |
 | PROGRAMME_MANAGER     | programmes.*, enrolments.*, participants.read, results.read, reports.read     |
 | REGISTRAR             | participants.*, enrolments.*, programmes.read                                 |
 | RESULTS_OFFICER       | results.read/import/update, enrolments.read, participants.read, programmes.read |
