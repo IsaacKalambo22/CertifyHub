@@ -1,0 +1,150 @@
+/**
+ * Repository interfaces for the identity module. Use cases depend on these,
+ * never on Prisma; src/modules/identity/infrastructure implements them.
+ *
+ * Organisation scoping: every method that touches organisation-owned data
+ * (invitations, role assignments) takes the organisationId explicitly. Use
+ * cases pass the actor's organisation, never a client-supplied one.
+ */
+import type { AuditEvent } from "@/modules/audit";
+
+export type UserStatus = "ACTIVE" | "INVITED" | "DISABLED";
+
+export type UserRecord = {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  name: string | null;
+  emailVerified: Date | null;
+  status: UserStatus;
+  passwordHash: string | null;
+  sessionVersion: number;
+};
+
+export type NewUser = {
+  email: string;
+  firstName: string;
+  lastName: string;
+  status: UserStatus;
+  passwordHash?: string | null;
+  emailVerified?: Date | null;
+};
+
+export interface UserRepository {
+  findById(id: string): Promise<UserRecord | null>;
+  /** Exact match on the stored (lower-cased) email. */
+  findByEmail(email: string): Promise<UserRecord | null>;
+  /** Also sets the display `name` to "firstName lastName". */
+  create(input: NewUser): Promise<UserRecord>;
+  updateName(id: string, name: { firstName: string; lastName: string }): Promise<void>;
+  /** Changing status always increments sessionVersion, ending every session. */
+  setStatus(id: string, status: UserStatus): Promise<void>;
+  /** Sets the hash and increments sessionVersion, ending every session (including the current one). */
+  setPassword(id: string, passwordHash: string): Promise<void>;
+  markEmailVerified(id: string, at: Date): Promise<void>;
+  recordLogin(id: string, at: Date): Promise<void>;
+  incrementSessionVersion(id: string): Promise<void>;
+  /** Row-locks the users (SELECT … FOR UPDATE) in id order, so concurrent callers cannot deadlock. Transaction only. */
+  lockForUpdate(ids: readonly string[]): Promise<void>;
+}
+
+export type TokenIssue = { userId: string; tokenHash: string; expiresAt: Date };
+
+export interface EmailVerificationTokenRepository {
+  /** Invalidates the user's unused tokens, then stores the new one: only the newest link works. */
+  issue(input: TokenIssue & { email: string }): Promise<void>;
+  /** Atomically marks an unused, unexpired token used. Null if missing, used, expired, or lost a race. */
+  consume(tokenHash: string, now: Date): Promise<{ userId: string; email: string } | null>;
+  invalidateActive(userId: string, now: Date): Promise<number>;
+}
+
+export interface PasswordResetTokenRepository {
+  issue(input: TokenIssue): Promise<void>;
+  consume(tokenHash: string, now: Date): Promise<{ userId: string } | null>;
+  invalidateActive(userId: string, now: Date): Promise<number>;
+}
+
+export type InvitationRecord = {
+  id: string;
+  organisationId: string;
+  userId: string;
+  email: string;
+  invitedById: string | null;
+  status: "PENDING" | "ACCEPTED" | "REVOKED";
+  expiresAt: Date;
+  acceptedAt: Date | null;
+  createdAt: Date;
+};
+
+export interface InvitationRepository {
+  /** Revokes the user's pending invitations in this organisation, then creates the new one. */
+  create(input: {
+    organisationId: string;
+    userId: string;
+    email: string;
+    tokenHash: string;
+    invitedById: string | null;
+    expiresAt: Date;
+  }): Promise<InvitationRecord>;
+  /** Atomically PENDING → ACCEPTED when unexpired. Null if missing, not pending, expired, or lost a race. */
+  consume(tokenHash: string, now: Date): Promise<InvitationRecord | null>;
+  findLatestPending(organisationId: string, userId: string): Promise<InvitationRecord | null>;
+  findById(organisationId: string, invitationId: string): Promise<InvitationRecord | null>;
+  /** Revokes one pending invitation in the organisation. False if not found there or not pending. */
+  revoke(organisationId: string, invitationId: string): Promise<boolean>;
+  revokePendingForUser(organisationId: string, userId: string): Promise<number>;
+  listPending(organisationId: string): Promise<InvitationRecord[]>;
+}
+
+export type RoleRecord = {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  isSystem: boolean;
+  permissions: string[];
+};
+
+export interface RoleRepository {
+  list(): Promise<RoleRecord[]>;
+  findByKey(key: string): Promise<RoleRecord | null>;
+  /** Role keys the user holds in the organisation. */
+  roleKeysOf(userId: string, organisationId: string): Promise<string[]>;
+  /** Effective permissions in the organisation, read fresh (use inside the transaction that acts on them). */
+  permissionsOf(userId: string, organisationId: string): Promise<Set<string>>;
+  /** Idempotent. Returns false when the assignment already existed. */
+  assign(userId: string, roleId: string, organisationId: string): Promise<boolean>;
+  /** Returns false when there was nothing to revoke. */
+  revoke(userId: string, roleId: string, organisationId: string): Promise<boolean>;
+  /**
+   * Row-locks the role (SELECT … FOR UPDATE). Every change that can reduce the
+   * number of active holders of a role (revoke, disable) must take this lock
+   * first, so the "last active SUPER_ADMIN" check cannot race. Transaction only.
+   */
+  lockRole(roleKey: string): Promise<void>;
+  /** ACTIVE users holding the role in the organisation. */
+  countActiveHolders(roleKey: string, organisationId: string): Promise<number>;
+}
+
+export type AuditRecorder = { record(event: AuditEvent): Promise<void> };
+
+export type IdentityRepositories = {
+  users: UserRepository;
+  emailVerificationTokens: EmailVerificationTokenRepository;
+  passwordResetTokens: PasswordResetTokenRepository;
+  invitations: InvitationRepository;
+  roles: RoleRepository;
+  /** Writes in the same transaction as the repositories above. */
+  audit: AuditRecorder;
+};
+
+export interface IdentityStore {
+  /** Repositories outside a transaction (reads, single-statement writes). */
+  readonly repositories: IdentityRepositories;
+  /**
+   * Runs `work` in one database transaction. Everything written through the
+   * given repositories, audit entries included, commits or rolls back together.
+   */
+  transaction<T>(work: (repos: IdentityRepositories) => Promise<T>): Promise<T>;
+}
