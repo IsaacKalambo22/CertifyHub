@@ -1,6 +1,6 @@
 # CertifyHub — Database Design
 
-Status: **Logical model** · 2026-12-10 · §3 and §8 are implemented in `prisma/schema.prisma` (migration `20261210140400_init_identity`); other sections arrive with their milestones.
+Status: **Logical model** · 2026-12-10 · §3 and §8 are implemented in `prisma/schema.prisma` (migrations `20261210140400_init_identity` and `20261214090000_m2_identity_access`); other sections arrive with their milestones.
 
 PostgreSQL is the source of truth. Prisma 7 with the `pg` driver adapter. See [ADR-002](ADR/002-postgresql-prisma.md).
 
@@ -42,21 +42,25 @@ Auth.js adapter tables are kept compatible with `@auth/prisma-adapter` (field na
 | Model             | Key fields                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------------ |
 | Organisation      | id, name, slug (unique), status, settings (JSONB: public fields, numbering prefix, policies)      |
-| User              | id, name, email (unique, lower-cased), emailVerified, image, passwordHash, status (`ACTIVE`/`INVITED`/`DISABLED`), sessionVersion (int), lastLoginAt |
+| User              | id, firstName, lastName, name (display, always "firstName lastName"; kept for Auth.js), email (unique, lower-cased), emailVerified, image, passwordHash, status (`ACTIVE`/`INVITED`/`DISABLED`), sessionVersion (int), lastLoginAt |
 | Account           | Auth.js standard (provider, providerAccountId, userId, …)                                        |
 | Session           | Auth.js standard (kept for adapter compatibility; see ADR-003)                                    |
 | VerificationToken | Auth.js standard (identifier, token, expires)                                                     |
 | PasswordResetToken| id, userId, tokenHash (unique), expiresAt, usedAt                                                 |
+| EmailVerificationToken | id, userId, email (the address being verified), tokenHash (unique), expiresAt, usedAt   |
+| Invitation        | id, organisationId, userId, email, tokenHash (unique), invitedById?, status (`PENDING`/`ACCEPTED`/`REVOKED`), expiresAt, acceptedAt? |
 | Role              | id, key (unique, e.g. `CERTIFICATION_OFFICER`), name, description, isSystem                      |
 | Permission        | id, key (unique, e.g. `certificates.issue`), description                                          |
 | RolePermission    | roleId, permissionId — PK(roleId, permissionId)                                                   |
 | UserRole          | userId, roleId, organisationId — PK(userId, roleId, organisationId)                                |
 
-Tokens (reset, invitation, claim) are stored **hashed** (SHA-256); the raw value only goes in the email.
+Tokens (verification, reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random bytes); the raw value only goes in the email. Consumption is one conditional `UPDATE` (unused and unexpired), so a token works once even under concurrent requests. Issuing a new token invalidates the user's earlier unused ones (and a new invitation revokes the pending one in that organisation). The Auth.js `VerificationToken` table is not used by the application: it stores raw tokens.
+
+`RateLimitBucket` (key = SHA-256 of `<policy>:<subject>`, windowStart, count, expiresAt) holds fixed-window counters shared by all instances; raw IPs and emails are never stored.
 
 `User.email` is global (one login per person); membership in an organisation is via `UserRole`. Lower-casing is done by the application (login schema, seed), not by a database constraint.
 
-**Delete behaviour (implemented, integration-tested):** deleting a user cascades to its `UserRole`, `Account`, `Session` and `PasswordResetToken` rows; deleting an organisation cascades to its `UserRole` rows but is **restricted** while `AuditLog` rows reference it; deleting a user sets `AuditLog.actorId` to null and keeps the entry.
+**Delete behaviour (implemented, integration-tested):** deleting a user cascades to its `UserRole`, `Account`, `Session`, `PasswordResetToken`, `EmailVerificationToken` and `Invitation` rows (invitations they sent keep `invitedById = null`); deleting an organisation cascades to its `UserRole` rows but is **restricted** while `AuditLog` rows reference it; deleting a user sets `AuditLog.actorId` to null and keeps the entry.
 
 ## 4. Participants, programmes, enrolments
 
@@ -149,7 +153,7 @@ The separate `ResultBatch`/`ResultImportRow` from the blueprint are folded into 
 | -------- | -------------------------------------------------------------------------------------------------- |
 | AuditLog | id, organisationId, actorId?, action (e.g. `participant.updated`), entityType, entityId, before (JSONB)?, after (JSONB)?, metadata (JSONB), requestId, ip?, at |
 
-Append-only by convention: application code only inserts. Revoking `UPDATE`/`DELETE` on `audit_log` from the production application role is *planned (M7) and not yet in a migration*. `requestId` is nullable. Indexed on `(organisationId, at)`, `(entityType, entityId)`, `(actorId, at)`.
+Append-only by convention: application code only inserts, through `recordAudit(tx, event)` in the same transaction as the change. Each action has a strict metadata schema (`src/modules/audit/domain/events.ts`); unknown keys are rejected, and passwords, tokens, token hashes and secrets have no field to go in. Revoking `UPDATE`/`DELETE` on `audit_log` from the production application role is *planned (M7) and not yet in a migration*. `requestId` is nullable. Indexed on `(organisationId, at)`, `(entityType, entityId)`, `(actorId, at)`.
 
 ## 9. Indexing notes
 
