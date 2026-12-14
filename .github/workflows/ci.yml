@@ -34,6 +34,12 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # SMTP sink for the email delivery integration test (same tool as docker-compose.yml).
+      mailpit:
+        image: axllent/mailpit:v1.34.1
+        ports:
+          - 1025:1025
+          - 8025:8025
 
     env:
       NODE_ENV: test
