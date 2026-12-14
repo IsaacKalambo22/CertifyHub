@@ -19,12 +19,15 @@ export function createOrganisation() {
 }
 
 export async function createUser(
-  options: { email?: string; password?: string; status?: UserStatus; name?: string } = {},
+  options: { email?: string; password?: string; status?: UserStatus; emailVerified?: boolean } = {},
 ) {
   return db.user.create({
     data: {
       email: options.email ?? fixtureEmail("user"),
-      name: options.name ?? "Integration User",
+      firstName: "Integration",
+      lastName: "User",
+      name: "Integration User",
+      emailVerified: options.emailVerified === false ? null : new Date(),
       status: options.status ?? "ACTIVE",
       passwordHash: options.password ? await hashPassword(options.password) : null,
     },

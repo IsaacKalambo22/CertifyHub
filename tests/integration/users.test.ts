@@ -6,7 +6,7 @@ afterAll(removeFixtures);
 
 describe("users", () => {
   it("defaults to ACTIVE, session version 0, unverified email and no password", async () => {
-    const user = await db.user.create({ data: { email: fixtureEmail("defaults") } });
+    const user = await db.user.create({ data: { email: fixtureEmail("defaults"), firstName: "Default", lastName: "User" } });
     expect(user).toMatchObject({ status: "ACTIVE", sessionVersion: 0, emailVerified: null, passwordHash: null, lastLoginAt: null });
   });
 
