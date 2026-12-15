@@ -45,6 +45,11 @@ export default defineConfig({
       AUTH_URL: BASE_URL,
       AUTH_SECRET: randomBytes(32).toString("base64"),
       ORGANISATION_SLUG: "default",
+      // Blank, so a real mail server in .env is never used by the tests.
+      SMTP_HOST: "",
+      SMTP_PORT: "",
+      SMTP_USER: "",
+      SMTP_PASSWORD: "",
       SMTP_URL: process.env.E2E_SMTP_URL ?? "smtp://localhost:1025",
       EMAIL_FROM: "CertifyHub E2E <no-reply@e2e.certifyhub.test>",
       CLIENT_IP_HEADER,
