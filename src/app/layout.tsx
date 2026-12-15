@@ -14,10 +14,13 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
+      // Browser extensions (Grammarly, Scribe…) add attributes to these two tags before React loads.
+      suppressHydrationWarning
+      data-scroll-behavior="smooth"
       lang="en"
       className={`${sans.variable} ${mono.variable} h-full scroll-pt-20 antialiased motion-safe:scroll-smooth`}
     >
-      <body className="flex min-h-full flex-col bg-background text-foreground">
+      <body suppressHydrationWarning className="flex min-h-full flex-col bg-background text-foreground">
         {children}
         <Toaster />
       </body>

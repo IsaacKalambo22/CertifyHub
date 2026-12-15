@@ -110,7 +110,7 @@ export function existingAccountNoticeEmail(input: { to: string; firstName: strin
     "existing_account_notice",
     input.to,
     "Someone tried to register with your email address",
-    [`Hello ${singleLine(input.firstName)},`, "Someone tried to create a CertifyHub account with this email address, but you already have one. You can sign in with it. If you have forgotten the password, or did not create the account yourself, use \"Forgot password?\" on the sign-in page to set your own."],
+    [`Hello ${singleLine(input.firstName)},`, "Someone tried to create a CertifyHub account with this email address, but you already have one. You can sign in with it; if its email address is not verified yet, you can then request a verification code. If you have forgotten the password, or did not create the account yourself, use \"Forgot password?\" on the sign-in page to set your own."],
     { label: "Sign in", url: input.signInUrl },
     "If this was not you, no action is needed; no new account was created.",
   );
