@@ -6,7 +6,7 @@ Security is part of the architecture, not a final phase. This document is the re
 
 ## 0. Implementation status
 
-This document describes the target controls. As of **Milestone 1** the following are implemented and tested; everything else below is design, scheduled for the milestone shown.
+This document describes the target controls. The table shows what is implemented and tested as of **Milestone 2** (Identity & Access); everything else below is design, scheduled for the milestone shown.
 
 | Control | Status |
 | ------- | ------ |
@@ -15,13 +15,15 @@ This document describes the target controls. As of **Milestone 1** the following
 | Per-request re-validation of status, `sessionVersion` and roles (`resolveActor`) | Implemented (M1), integration-tested |
 | Permission checks `requirePermission()` / `requirePermissionForPage()` | Implemented (M1) |
 | Organisation-scoped role assignments | Implemented (M1), integration-tested |
-| Rate limiting (Postgres-backed, per IP and per account) | Implemented for login, registration, verification resend, invitation creation/resend/acceptance (M2 Stage 3), password reset request/confirmation and password change (Stage 4); integration-tested. Per-IP limits need `CLIENT_IP_HEADER` |
+| Rate limiting (Postgres-backed, per IP and per account) | Implemented for login, registration, verification resend, invitation creation/resend/acceptance (M2 Stage 3), password reset request/confirmation and password change (Stage 4); integration-tested. Per-IP limits need `CLIENT_IP_HEADER`, which production must set |
 | Self-registration, email verification, invitations | Implemented (M2 Stage 3), integration-tested; admin invite screen `/admin/users/new` (Stage 5) |
 | Password reset, password change, sign out everywhere, profile (`/account`) | Implemented (M2 Stage 4), integration-tested |
 | `users.assign_privileged` and the no-self-escalation policy | Permission seeded and grant policy + concurrency-safe last-SUPER_ADMIN guard (M2 Stage 2); enforced by role assign/revoke and enable/disable use cases (Stage 5), integration-tested including concurrent demotion/disable |
-| User administration (`/admin/users`, `/admin/roles`) | Implemented (M2 Stage 5): organisation-scoped search/filter/pagination, invite, resend/revoke invitation, assign/revoke role, enable/disable account (disabling revokes sessions and pending invitations; re-enabling an account that never set a password returns it to `INVITED`, never `ACTIVE`, and a new invitation can then be sent — also after a revoke). Every mutation re-reads the actor's permissions inside its transaction; actors cannot change their own roles or status; roles are fixed (read-only, no custom roles) |
+| User administration (`/admin/users`, `/admin/roles`) | Implemented (M2 Stage 5): organisation-scoped search/filter/pagination, invite, resend/revoke invitation, assign/revoke role, enable/disable account (disabling revokes sessions and pending invitations; re-enabling an account that never set a password returns it to `INVITED`, never `ACTIVE`, and a new invitation can then be sent — also after a revoke). Managing an invitation needs the same authority as granting its roles, so an ADMIN can't resend or revoke a SUPER_ADMIN's. The only role of a user who was never invited can't be revoked, because they would vanish from the administration screens: assign another role first, or disable the account. Every mutation re-reads the actor's permissions inside its transaction; actors cannot change their own roles or status; roles are fixed (read-only, no custom roles) |
 | Audit writes for identity changes | `recordAudit()` with per-event allowlisted metadata (M2 Stage 2); written by registration, verification and invitation use cases in the same transaction (Stage 3), password/account use cases (Stage 4) and user administration (Stage 5); per-user activity shown on `/admin/users/[id]` to holders of `audit.read` |
-| Common-password check | Planned (M2) — not implemented |
+| Common-password check | Implemented (M2 Stage 6), unit-, integration- and E2E-tested: registration, invitation acceptance, password reset and password change |
+| HTTP status of protected pages (307 / 403 / 404) | Implemented (M2 Stage 6) in `src/proxy.ts`, integration- and E2E-tested |
+| Audit of sign-ins (success and failure) | Not implemented |
 | HTTP security headers / CSP, `poweredByHeader: false`, `serverActions.allowedOrigins` | Planned (M7, before production) |
 | `pnpm audit` in CI | Planned — CI currently runs lint, typecheck, tests, circular check, build |
 | Upload, verification, PDF and public-page controls | Planned (M3–M6) |
@@ -29,7 +31,8 @@ This document describes the target controls. As of **Milestone 1** the following
 ## 1. Authentication
 
 - Auth.js v5 with the Credentials provider (email + password). See [ADR-003](ADR/003-authjs-v5.md).
-- Passwords hashed with **Argon2id** (`@node-rs/argon2`; memory ≥ 19 MiB, iterations ≥ 2, parallelism 1 — OWASP baseline). Minimum length 10, max 128. No composition rules. *A common-password list check is planned (M2) and not yet implemented.*
+- Passwords hashed with **Argon2id** (`@node-rs/argon2`; memory ≥ 19 MiB, iterations ≥ 2, parallelism 1 — OWASP baseline). Minimum length 10, max 128. No composition rules. 
+- **Common passwords** are refused wherever a password is set by a user, ignoring case. The list is the UK NCSC's 100,000 most common breached passwords, bundled unmodified in `data/common-passwords/` (source, licence and checksum in its README) and checked in memory: no password or hash leaves the server. It stops the most guessable choices; **it does not show that a password has never been breached**, and variations such as an added digit pass. If the file is missing, setting a password fails rather than skipping the check. The seeded administrator's password (`SEED_ADMIN_PASSWORD`) isn't checked, so choose a strong one.
 - Login errors are generic ("Invalid email or password"); timing is equalised by hashing against a dummy hash when the user doesn't exist.
 - **Rate limiting:** per-IP and per-account on login, registration, password reset and verification endpoints (Postgres-backed counter in MVP; Redis later if needed).
 - **Email verification** is required for the portal **and** admin: an unverified user may sign in, but every page guard (`requireActorForPage`) redirects to `/verify-email` and every action guard (`requireActor`/`requirePermission`) refuses. Accepting an invitation verifies the email.
@@ -38,7 +41,7 @@ This document describes the target controls. As of **Milestone 1** the following
 - **Password reset:** 32-byte random token, stored as SHA-256 hash, 30-minute expiry, single use (atomic), a new request invalidates earlier links, all sessions invalidated on success, and a "password changed" notice is emailed. The request page answers identically for every address and never claims an email was sent; the email is sent after the response (Next.js `after()`, best effort) so timing doesn't reveal whether the account exists. Only `ACTIVE` accounts get a link. A completed reset verifies an unverified address and lifts the account's sign-in lockout.
 - **Password change** (`/account/security`) requires the current password, refuses reusing it, and signs out every session including the current one (approved M2 decision). **Sign out everywhere** increments `sessionVersion`.
 - **Session:** JWT in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over HTTPS). Max age **8 h for every user** (`src/lib/auth/auth.ts`); Auth.js refreshes the expiry on activity. A longer participant session is not implemented.
-- **Immediate revocation:** the JWT carries `sessionVersion`. Every authenticated request (`getCurrentActor()` → `resolveActor()`, used by `requireActor()`/`requirePermission()` in `src/lib/auth/dal.ts`) re-reads the user's `status`, `sessionVersion` and roles from the DB (cached per request via `React.cache`). A user who is not `ACTIVE`, or whose `sessionVersion` no longer matches the token, is treated as signed out. Role changes take effect on the next request without a bump, because roles are re-read. From M2, deactivation and password change/reset increment `sessionVersion` (the flows that do so arrive in M2).
+- **Immediate revocation:** the JWT carries `sessionVersion`. Every authenticated request (`getCurrentActor()` → `resolveActor()`, used by `requireActor()`/`requirePermission()` in `src/lib/auth/dal.ts`) re-reads the user's `status`, `sessionVersion` and roles from the DB (cached per request via `React.cache`). A user who is not `ACTIVE`, or whose `sessionVersion` no longer matches the token, is treated as signed out. Role changes take effect on the next request without a bump, because roles are re-read. Deactivation, password change/reset and sign out everywhere increment `sessionVersion`.
 - Password field: the Eye/EyeOff toggle switches `type` between `password` and `text` only; `autocomplete="current-password"`/`"new-password"` stays set; the toggle is a real `<button type="button">` with `aria-label` and `aria-pressed`.
 
 ## 2. Authorisation
@@ -46,6 +49,7 @@ This document describes the target controls. As of **Milestone 1** the following
 - Permissions are the unit of access control ([ADR-004](ADR/004-permission-based-rbac.md)). Roles are seeded bundles; code never checks a role name.
 - Central catalogue in `src/lib/permissions/catalogue.ts`; the seed and the type `Permission` are generated from it.
 - Every Server Action and every DAL query function calls `requirePermission(ctx, "…")` itself. Page-level checks are for UX only.
+- **Status codes** for `/admin`, `/portal` and `/account` are decided in `src/proxy.ts`, because with Cache Components a page has already started a 200 response before it can check anything. Permission is checked before existence: a caller without permission gets the same 403 whether or not the record exists, and an authorised caller gets the same 404 for an unknown ID and for another organisation's. The proxy is not the access control; pages, actions and use cases still check for themselves. A unit test fails if a protected page has no matching rule in `src/lib/auth/page-rules.ts`.
 - Repository methods take `organisationId` as a required argument and include it in every `where`. No repository method exists that reads org-owned data without it.
 - **Ownership checks** for participants: portal queries resolve `participantId` from the session's linked participant, never from a URL or form field.
 - IDs in URLs are never trusted as proof of access: load → check org → check permission/ownership.
@@ -136,6 +140,8 @@ settings.manage    audit.read           reports.read
 - `.dockerignore` keeps `.env*` out of the Docker build context, so no env file reaches any image.
 
 ## 10. Security test checklist (per milestone)
+
+Milestone 2 covers the items that apply to identity and access: permissions, cross-organisation access, disabled users, and invalid/expired/used tokens, with integration and browser tests. The list is repeated for each milestone's own features.
 
 - [ ] Every action rejects anonymous callers.
 - [ ] Every action rejects callers lacking the permission.
