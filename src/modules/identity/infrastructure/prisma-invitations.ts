@@ -86,6 +86,16 @@ export class PrismaInvitationRepository implements InvitationRepository {
     return rows.map((row) => row.id);
   }
 
+  async pendingCounts(organisationId: string, now: Date, soon: Date) {
+    const pending = { organisationId, status: "PENDING", user: { status: "INVITED" } } as const;
+    const [usable, expiringSoon, expired] = await Promise.all([
+      this.db.invitation.count({ where: { ...pending, expiresAt: { gt: now } } }),
+      this.db.invitation.count({ where: { ...pending, expiresAt: { gt: now, lte: soon } } }),
+      this.db.invitation.count({ where: { ...pending, expiresAt: { lte: now } } }),
+    ]);
+    return { usable, expiringSoon, expired };
+  }
+
   listPending(organisationId: string): Promise<InvitationRecord[]> {
     return this.db.invitation.findMany({
       where: { organisationId, status: "PENDING" },
