@@ -47,14 +47,14 @@ Auth.js adapter tables are kept compatible with `@auth/prisma-adapter` (field na
 | Session           | Auth.js standard (kept for adapter compatibility; see ADR-003)                                    |
 | VerificationToken | Auth.js standard (identifier, token, expires)                                                     |
 | PasswordResetToken| id, userId, tokenHash (unique), expiresAt, usedAt                                                 |
-| EmailVerificationToken | id, userId, email (the address being verified), tokenHash (unique), expiresAt, usedAt   |
+| EmailVerificationToken | id, userId, email (the address being verified), tokenHash (unique; the registering browser's cookie), codeHash (HMAC of the emailed code; null when the address already had an account), attempts, expiresAt, usedAt |
 | Invitation        | id, organisationId, userId, email, tokenHash (unique), invitedById?, status (`PENDING`/`ACCEPTED`/`REVOKED`), expiresAt, acceptedAt? |
 | Role              | id, key (unique, e.g. `CERTIFICATION_OFFICER`), name, description, isSystem                      |
 | Permission        | id, key (unique, e.g. `certificates.issue`), description                                          |
 | RolePermission    | roleId, permissionId — PK(roleId, permissionId)                                                   |
 | UserRole          | userId, roleId, organisationId — PK(userId, roleId, organisationId)                                |
 
-Tokens (verification, reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random bytes); the raw value only goes in the email. Consumption is one conditional `UPDATE` (unused and unexpired), so a token works once even under concurrent requests. Issuing a new token invalidates the user's earlier unused ones (and a new invitation revokes the pending one in that organisation). The Auth.js `VerificationToken` table is not used by the application: it stores raw tokens.
+Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random bytes); the raw value only goes in the email. Email verification uses a 6-digit code, stored as an HMAC keyed with `AUTH_SECRET` because a plain hash of so few values could be reversed. Consumption is one conditional `UPDATE` (unused and unexpired), so a token works once even under concurrent requests. Issuing a new token invalidates the user's earlier unused ones (and a new invitation revokes the pending one in that organisation). The Auth.js `VerificationToken` table is not used by the application: it stores raw tokens.
 
 `RateLimitBucket` (key = SHA-256 of `<policy>:<subject>`, windowStart, count, expiresAt) holds fixed-window counters shared by all instances; raw IPs and emails are never stored.
 
