@@ -49,11 +49,11 @@ export async function createUser(label: string, roles: RoleKey[]): Promise<TestU
   return { id, email, password: PASSWORD, name: `Test ${lastName}` };
 }
 
-/** The user's audit trail (as subject or actor), oldest first. */
+/** The user's audit trail (as subject or actor), oldest first, without sign-ins. */
 export async function auditActions(userId: string): Promise<string[]> {
   return withTestDatabase(async (db) => {
     const { rows } = await db.query<{ action: string }>(
-      `SELECT action FROM audit_log WHERE entity_id = $1 OR actor_id = $1 ORDER BY at`,
+      `SELECT action FROM audit_log WHERE (entity_id = $1 OR actor_id = $1) AND action NOT LIKE 'user.sign%' ORDER BY at`,
       [userId],
     );
     return rows.map((r) => r.action);

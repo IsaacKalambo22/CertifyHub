@@ -13,14 +13,56 @@ async function register(page: Page, email: string, password = PASSWORD) {
   await page.getByRole("button", { name: "Create account" }).click();
 }
 
-test("a visitor registers, is held at verification, verifies and reaches the portal", async ({ browser }) => {
+/** Pastes into the code box the way a person does: real clipboard, real shortcut. */
+async function paste(page: Page, text: string) {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+  await page.getByLabel("Verification code").focus();
+  await page.keyboard.press("ControlOrMeta+V");
+}
+
+const INCORRECT = /That code is incorrect or has expired/;
+const otherCode = (code: string) => (code === "000000" ? "000001" : "000000");
+
+test("a visitor registers, pastes the emailed code, signs in and reaches the portal", async ({ browser }) => {
   const { page, context } = await newVisitor(browser);
   const email = uniqueEmail("register");
   await register(page, email);
-  await expect(page.getByText("Check your email")).toBeVisible();
-  const first = await waitForEmail(email);
+  await expect(page).toHaveURL(/\/verify-email$/);
+  await expect(page.getByText(email)).toBeVisible();
 
-  // Signed in but unverified: every protected area leads back to verification.
+  const cookie = (await context.cookies()).find((c) => c.name === "ch_email_verification");
+  expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: "Lax", path: "/verify-email" });
+  expect(await page.content()).not.toContain(cookie!.value);
+
+  const { code, text, link, subject } = await waitForEmail(email);
+  expect([link, subject.includes(code), text.includes(cookie!.value)]).toEqual(["", false, false]);
+
+  // A wrong code clears the box and says so; the right one then submits itself on paste.
+  await page.getByLabel("Verification code").pressSequentially(otherCode(code));
+  await expect(page.getByText(INCORRECT)).toBeVisible();
+  await expect(page.getByLabel("Verification code")).toHaveValue("");
+  expect((await findUser(email))?.email_verified).toBeNull();
+  await paste(page, ` ${code.slice(0, 3)} ${code.slice(3)} `);
+  await expect(page).toHaveURL(/\/login\?notice=email-verified$/);
+  await expect(page.getByText("Your email address is verified. Sign in to continue.")).toBeVisible();
+
+  await fillSignIn(page, email, PASSWORD);
+  await expect(page).toHaveURL(/\/portal\/dashboard$/);
+  await expect(page.getByText("Welcome, Ada Lovelace.")).toBeVisible();
+  expect(await findUser(email)).toMatchObject({ status: "ACTIVE", roles: ["PARTICIPANT"] });
+});
+
+test("an unverified user who signs in is held at verification and can use a new code", async ({ browser }) => {
+  const { page: first } = await newVisitor(browser);
+  const email = uniqueEmail("later");
+  await register(first, email);
+  const old = await waitForEmail(email);
+
+  const { page } = await newVisitor(browser); // another device: no pending cookie
+  await page.goto("/verify-email");
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByLabel("Verification code")).toHaveCount(0);
   await page.goto("/login");
   await fillSignIn(page, email, PASSWORD);
   await expect(page).toHaveURL(/\/verify-email$/);
@@ -29,69 +71,37 @@ test("a visitor registers, is held at verification, verifies and reaches the por
     await expect(page).toHaveURL(/\/verify-email$/);
   }
 
-  // A new link replaces the first one.
-  await page.getByRole("button", { name: "Send a new link" }).click();
-  await expect(page.getByText(/We sent a new link/)).toBeVisible();
-  const second = await waitForEmail(email, 2);
-  await page.goto(first.link);
-  await page.getByRole("button", { name: "Confirm my email address" }).click();
-  await expect(page.getByText(/invalid, has expired or was already used/)).toBeVisible();
-
-  // Opening the link consumes nothing and leaves no token in the URL or in reach of scripts.
-  await page.goto(second.link);
-  await expect(page).toHaveURL(/\/verify-email$/);
-  const token = new URL(second.link).searchParams.get("token")!;
-  expect(await page.content()).not.toContain(token);
-  expect(await page.evaluate(() => document.cookie)).not.toContain(token);
-  expect((await context.cookies()).find((c) => c.name === "ch_email_verification")).toMatchObject({
-    httpOnly: true,
-    secure: true,
-    sameSite: "Lax",
-    path: "/verify-email",
-  });
-  expect((await findUser(email))?.email_verified).toBeNull();
-
-  await page.getByRole("button", { name: "Confirm my email address" }).click();
-  await expect(page.getByText("Your email address is verified.")).toBeVisible();
-  await page.getByRole("link", { name: "Continue" }).click();
-  await expect(page).toHaveURL(/\/portal\/dashboard$/);
-  await expect(page.getByText("Welcome, Ada Lovelace.")).toBeVisible();
-  expect(await findUser(email)).toMatchObject({ status: "ACTIVE", roles: ["PARTICIPANT"] });
-
-  // The link works once.
-  await page.goto(second.link);
-  await page.getByRole("button", { name: "Confirm my email address" }).click();
-  await expect(page.getByText(/invalid, has expired or was already used/)).toBeVisible();
+  await page.getByRole("button", { name: "Send a new code" }).click();
+  await expect(page.getByText(/Earlier codes no longer work/)).toBeVisible();
+  const { code } = await waitForEmail(email, 2);
+  if (old.code !== code) {
+    await page.getByLabel("Verification code").pressSequentially(old.code);
+    await expect(page.getByText(INCORRECT)).toBeVisible();
+  }
+  await page.getByLabel("Verification code").pressSequentially(code);
+  await expect(page).toHaveURL(/\/portal\/dashboard$/); // already signed in
 });
 
-test("verifying on a device that isn't signed in confirms it and leads to sign-in", async ({ browser }) => {
-  const { page } = await newVisitor(browser);
-  const email = uniqueEmail("other-device");
-  await register(page, email);
-  const { link } = await waitForEmail(email);
-  const phone = await newVisitor(browser);
-  await phone.page.goto(link);
-  await phone.page.getByRole("button", { name: "Confirm my email address" }).click();
-  await expect(phone.page.getByText("Your email address is verified.")).toBeVisible();
-  await phone.page.getByRole("link", { name: "Continue" }).click();
-  await expect(phone.page).toHaveURL(/\/login/);
-  expect((await findUser(email))?.email_verified).not.toBeNull();
-});
-
-test("registering a taken address looks the same and only tells its owner", async ({ browser }) => {
+test("registering a taken address looks the same, has no working code, and only tells its owner", async ({ browser }) => {
   const owner = await createUser("taken", ["PARTICIPANT"]);
-  const { page } = await newVisitor(browser);
-  await register(page, owner.email);
-  await expect(page.getByText("Check your email")).toBeVisible();
-  const taken = (await page.getByRole("status").innerText()).replace(owner.email, "X");
-
-  const { page: other } = await newVisitor(browser);
   const fresh = uniqueEmail("fresh");
-  await register(other, fresh);
-  await expect(other.getByText("Check your email")).toBeVisible();
-  expect((await other.getByRole("status").innerText()).replace(fresh, "X")).toBe(taken);
-
-  expect((await waitForEmail(owner.email)).link).not.toContain("token");
+  const seen: string[] = [];
+  for (const email of [owner.email, fresh]) {
+    const { page } = await newVisitor(browser);
+    await register(page, email);
+    await expect(page).toHaveURL(/\/verify-email$/);
+    await expect(page.getByLabel("Verification code")).toBeVisible();
+    const before = (await page.getByRole("main").innerText()).replaceAll(email, "X");
+    const { code } = await waitForEmail(email);
+    await page.getByLabel("Verification code").pressSequentially(otherCode(code));
+    await expect(page.getByText(INCORRECT)).toBeVisible();
+    await page.getByRole("button", { name: "Send a new code" }).click();
+    await expect(page.getByText(/Earlier codes no longer work/)).toBeVisible();
+    seen.push(before + (await page.getByRole("main").innerText()).replaceAll(email, "X"));
+  }
+  expect(seen[0]).toBe(seen[1]);
+  const notice = await waitForEmail(owner.email, 2);
+  expect([notice.code, notice.link.includes("token")]).toEqual(["", false]);
 });
 
 test("common passwords are refused, whatever their case, and the form keeps its other values", async ({ browser }) => {
@@ -110,7 +120,7 @@ test("registration is limited per client address", async ({ browser }) => {
   const { page } = await newVisitor(browser);
   for (let i = 0; i < 5; i++) {
     await register(page, uniqueEmail("burst"));
-    await expect(page.getByText("Check your email")).toBeVisible();
+    await expect(page).toHaveURL(/\/verify-email$/);
   }
   const blocked = uniqueEmail("burst");
   await register(page, blocked);

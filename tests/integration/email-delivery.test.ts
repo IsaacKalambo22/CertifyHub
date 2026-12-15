@@ -36,7 +36,7 @@ const message = (to: string) =>
 describe("SmtpMailer", () => {
   it("delivers a message the SMTP server accepts", async () => {
     const to = fixtureEmail("mail");
-    const result = await new SmtpMailer({ smtpUrl: SMTP_URL, from: FROM }).send(message(to));
+    const result = await new SmtpMailer({ server: SMTP_URL, from: FROM }).send(message(to));
     expect(result).toEqual({ ok: true });
 
     const found = await findMessage(to);
@@ -52,7 +52,7 @@ describe("SmtpMailer", () => {
   it("reports failure truthfully, without leaking SMTP details, recipient or body", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const to = fixtureEmail("unreachable");
-    const result = await new SmtpMailer({ smtpUrl: "smtp://user:hunter2@127.0.0.1:1", from: FROM, timeoutMs: 2000 }).send(message(to));
+    const result = await new SmtpMailer({ server: "smtp://user:hunter2@127.0.0.1:1", from: FROM, timeoutMs: 2000 }).send(message(to));
 
     expect(result).toEqual({ ok: false, reason: "delivery_failed" });
     const logged = errors.mock.calls.flat().join(" ");
