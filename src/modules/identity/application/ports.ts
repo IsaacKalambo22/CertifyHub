@@ -60,6 +60,10 @@ export interface UserRepository {
   search(organisationId: string, search: UserSearch): Promise<{ items: UserSummary[]; total: number }>;
   /** The member's summary, or null when the user is not a member of the organisation. */
   findMember(organisationId: string, userId: string): Promise<UserSummary | null>;
+  /** Members by status, and how many ACTIVE ones haven't verified their email. */
+  statusCounts(organisationId: string): Promise<Record<UserStatus, number> & { unverified: number }>;
+  /** Members created per UTC day ("YYYY-MM-DD") since a date. Days without any are absent. */
+  createdPerDay(organisationId: string, since: Date): Promise<Record<string, number>>;
   findById(id: string): Promise<UserRecord | null>;
   /** Exact match on the stored (lower-cased) email. */
   findByEmail(email: string): Promise<UserRecord | null>;
@@ -135,6 +139,8 @@ export interface InvitationRepository {
   revokePendingForUser(organisationId: string, userId: string): Promise<number>;
   /** Ids of every invitation (any status) this organisation sent to the user, newest first. */
   idsForUser(organisationId: string, userId: string): Promise<string[]>;
+  /** Invitations still waiting for an answer: usable ones, those of them expiring before `soon`, and expired ones. */
+  pendingCounts(organisationId: string, now: Date, soon: Date): Promise<{ usable: number; expiringSoon: number; expired: number }>;
   listPending(organisationId: string): Promise<InvitationRecord[]>;
 }
 
