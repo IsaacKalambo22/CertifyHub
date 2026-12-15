@@ -1,44 +1,213 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import Link from "next/link";
+import { MailQuestion, ShieldAlert, UserCheck, UserPlus, Users } from "lucide-react";
+import { describeActivity } from "@/components/admin/activity-text";
+import { DailyColumns } from "@/components/admin/daily-columns";
+import { formatDateTime } from "@/components/admin/display";
+import { StatTile } from "@/components/admin/stat-tile";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { requireActorForPage } from "@/lib/auth/dal";
-import { isStaff } from "@/lib/permissions";
+import { requireActorForPage, type Actor } from "@/lib/auth/dal";
+import { isStaff, ROLES, type RoleKey } from "@/lib/permissions";
+import { countAuditEntries, listRecentActivity } from "@/modules/audit";
+import { getUserOverview, identityDeps, listRolesForAdmin } from "@/modules/identity/server";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
+/*
+ * Each section shows figures only to people who hold the permission behind
+ * them, and only figures that exist. Later modules add their own sections
+ * (PRD §8: participants, programmes, results, certificates, verification).
+ */
 export default function AdminDashboardPage() {
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-      <Suspense fallback={<div className="h-32 animate-pulse rounded-xl bg-muted" />}>
-        <AccessSummary />
-      </Suspense>
+    <Suspense fallback={<DashboardSkeleton />}>
+      <Dashboard />
+    </Suspense>
+  );
+}
+
+const roleName = (key: string) => ROLES[key as RoleKey]?.name ?? key;
+
+async function Dashboard() {
+  const actor = await requireActorForPage();
+  if (!isStaff(actor.permissions)) redirect("/portal/dashboard");
+  const managesUsers = actor.permissions.has("users.manage");
+  const readsAudit = actor.permissions.has("audit.read");
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>Welcome, {actor.name ?? actor.email}.</span>
+            {actor.roles.map((role) => (
+              <Badge key={role} variant="outline">{roleName(role)}</Badge>
+            ))}
+          </div>
+        </div>
+        {managesUsers && (
+          <Button asChild>
+            <Link href="/admin/users/new">
+              <UserPlus aria-hidden />
+              Invite user
+            </Link>
+          </Button>
+        )}
+      </div>
+
+      {managesUsers && (
+        <Suspense fallback={<FiguresSkeleton />}>
+          <UserFigures actor={actor} readsAudit={readsAudit} />
+        </Suspense>
+      )}
+      {readsAudit && (
+        <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-muted" />}>
+          <RecentActivity organisationId={actor.organisationId} linkUsers={managesUsers} />
+        </Suspense>
+      )}
+      {!managesUsers && !readsAudit && (
+        <Card>
+          <CardHeader>
+            <CardTitle><h2>Nothing to show yet</h2></CardTitle>
+            <CardDescription>
+              Your role works with participants, programmes, results or certificates. Those areas are not available yet;
+              their figures will appear here when they are.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
     </div>
   );
 }
 
-async function AccessSummary() {
-  const actor = await requireActorForPage();
-  if (!isStaff(actor.permissions)) redirect("/portal/dashboard");
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+async function UserFigures({ actor, readsAudit }: { actor: Actor; readsAudit: boolean }) {
+  await connection(); // the figures depend on the current time
+  const ref = { userId: actor.userId, organisationId: actor.organisationId };
+  const dayAgo = new Date(identityDeps.now().getTime() - 24 * 60 * 60 * 1000);
+  const [users, roles, failedSignIns] = await Promise.all([
+    getUserOverview(identityDeps, ref),
+    listRolesForAdmin(identityDeps, ref),
+    readsAudit ? countAuditEntries(actor.organisationId, "user.sign_in_failed", dayAgo) : null,
+  ]);
+  const { usable, expiringSoon, expired } = users.invitations;
+  const added = users.newPerDay.reduce((sum, d) => sum + d.count, 0);
+  const mostMembers = Math.max(1, ...roles.map((r) => r.memberCount));
 
   return (
-    <Card>
+    <>
+      <section aria-label="Users at a glance" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatTile label="Users" value={users.total} icon={Users} href="/admin/users" hint={users.disabled ? `${users.disabled} disabled` : "None disabled"} />
+        <StatTile label="Active accounts" value={users.active} icon={UserCheck} href="/admin/users?status=ACTIVE" hint={users.unverified ? `${users.unverified} not verified yet` : "All verified"} />
+        <StatTile
+          label="Open invitations"
+          value={usable}
+          icon={MailQuestion}
+          href="/admin/users?status=INVITED"
+          hint={
+            [expired && `${expired} more expired`, expiringSoon && plural(expiringSoon, "expires", "expire") + " within 48 hours"].filter(Boolean).join(" · ") ||
+            (usable ? "None expiring soon" : "Nobody is waiting")
+          }
+        />
+        {failedSignIns !== null && <StatTile label="Failed sign-ins" value={failedSignIns} icon={ShieldAlert} hint="In the last 24 hours" />}
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-5">
+        <Card className="overflow-visible [--card-spacing:--spacing(5)] lg:col-span-3">
+          <CardHeader>
+            <CardTitle><h2>New users</h2></CardTitle>
+            <CardDescription>{plural(added, "account", "accounts")} added in the last {users.newPerDay.length} days, registered or invited.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {added === 0 ? (
+              <p className="py-12 text-center text-sm text-muted-foreground">No new users in this period.</p>
+            ) : (
+              <DailyColumns data={users.newPerDay} unit={["new user", "new users"]} caption="New users per day" />
+            )}
+          </CardContent>
+        </Card>
+        <Card className="[--card-spacing:--spacing(5)] lg:col-span-2">
+          <CardHeader>
+            <CardTitle><h2>Users by role</h2></CardTitle>
+            <CardDescription>A person can hold several roles.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-3">
+              {roles.toSorted((a, b) => b.memberCount - a.memberCount || a.name.localeCompare(b.name)).map((role) => (
+                <li key={role.key} className="space-y-1.5 text-sm">
+                  <div className="flex justify-between gap-3">
+                    <Link href={`/admin/roles/${role.key}`} className="underline-offset-4 hover:underline">{role.name}</Link>
+                    <span className="font-medium tabular-nums">{role.memberCount}</span>
+                  </div>
+                  <div className="h-2 border-l" aria-hidden>
+                    {role.memberCount > 0 && <div className="h-full rounded-r-[4px] bg-chart-1" style={{ width: `${(role.memberCount / mostMembers) * 100}%` }} />}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+async function RecentActivity({ organisationId, linkUsers }: { organisationId: string; linkUsers: boolean }) {
+  const entries = await listRecentActivity(organisationId, 10);
+  return (
+    <Card className="[--card-spacing:--spacing(5)]">
       <CardHeader>
-        <CardTitle>Welcome, {actor.name ?? actor.email}</CardTitle>
-        <CardDescription>
-          Operational metrics arrive with the participant, programme and certificate modules.
-        </CardDescription>
+        <CardTitle><h2>Recent activity</h2></CardTitle>
+        <CardDescription>The latest changes in your organisation, without sign-ins.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {actor.roles.map((role) => (
-            <Badge key={role}>{role}</Badge>
-          ))}
-        </div>
-        <p className="text-sm text-muted-foreground">{actor.permissions.size} permissions granted.</p>
+      <CardContent>
+        {entries.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No activity recorded yet.</p>
+        ) : (
+          <ol className="divide-y text-sm">
+            {entries.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0">
+                <span className="wrap-anywhere">{describeActivity(entry, roleName)}</span>
+                <span className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <time dateTime={entry.at.toISOString()}>{formatDateTime(entry.at)}</time>
+                  {linkUsers && entry.subject && (
+                    <Link href={`/admin/users/${entry.subject.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                      View<span className="sr-only"> {entry.subject.name ?? entry.subject.email}</span>
+                    </Link>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
       </CardContent>
     </Card>
+  );
+}
+
+function FiguresSkeleton() {
+  return (
+    <div className="space-y-4" aria-hidden>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-xl bg-muted" />)}
+      </div>
+      <div className="h-80 animate-pulse rounded-xl bg-muted" />
+    </div>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+      <FiguresSkeleton />
+    </div>
   );
 }
