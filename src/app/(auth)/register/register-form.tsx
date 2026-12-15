@@ -1,9 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import Link from "next/link";
-import { AlertCircle, Loader2, MailCheck } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertCircle, Loader2 } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FormField, fieldAria } from "@/components/forms/form-field";
@@ -14,35 +13,6 @@ import { PASSWORD_MIN } from "@/modules/identity";
 export function RegisterForm() {
   const [state, formAction, pending] = useActionState<RegisterState, FormData>(registerAction, {});
   const errors = state.fieldErrors ?? {};
-
-  if (state.done) {
-    return (
-      <div className="grid gap-4" role="status">
-        {state.done.emailSent ? (
-          <Alert>
-            <MailCheck aria-hidden />
-            <AlertTitle>Check your email</AlertTitle>
-            <AlertDescription>
-              We sent an email to {state.done.email} with the next step. If you created a new account, open the link in
-              it to verify your address; it expires in 24 hours.
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <Alert variant="destructive">
-            <AlertCircle aria-hidden />
-            <AlertTitle>We couldn’t send the email</AlertTitle>
-            <AlertDescription>
-              We couldn’t send an email to {state.done.email} just now. If you created a new account, sign in and
-              request a new verification link.
-            </AlertDescription>
-          </Alert>
-        )}
-        <Button asChild className="w-full">
-          <Link href="/login">Go to sign in</Link>
-        </Button>
-      </div>
-    );
-  }
 
   return (
     <form action={formAction} className="grid gap-4" noValidate>
