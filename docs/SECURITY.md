@@ -16,10 +16,11 @@ This document describes the target controls. As of **Milestone 1** the following
 | Permission checks `requirePermission()` / `requirePermissionForPage()` | Implemented (M1) |
 | Organisation-scoped role assignments | Implemented (M1), integration-tested |
 | Rate limiting (Postgres-backed, per IP and per account) | Implemented for login, registration, verification resend, invitation creation/resend/acceptance (M2 Stage 3), password reset request/confirmation and password change (Stage 4); integration-tested. Per-IP limits need `CLIENT_IP_HEADER` |
-| Self-registration, email verification, invitations | Implemented (M2 Stage 3), integration-tested; the admin invite screen arrives with user administration (Stage 5) |
+| Self-registration, email verification, invitations | Implemented (M2 Stage 3), integration-tested; admin invite screen `/admin/users/new` (Stage 5) |
 | Password reset, password change, sign out everywhere, profile (`/account`) | Implemented (M2 Stage 4), integration-tested |
-| `users.assign_privileged` and the no-self-escalation policy | Permission seeded and grant policy + concurrency-safe last-SUPER_ADMIN guard implemented and tested (M2 Stage 2); admin use cases and UI in Stage 5 |
-| Audit writes for identity changes | `recordAudit()` with per-event allowlisted metadata (M2 Stage 2); written by registration, verification and invitation use cases in the same transaction (Stage 3) |
+| `users.assign_privileged` and the no-self-escalation policy | Permission seeded and grant policy + concurrency-safe last-SUPER_ADMIN guard (M2 Stage 2); enforced by role assign/revoke and enable/disable use cases (Stage 5), integration-tested including concurrent demotion/disable |
+| User administration (`/admin/users`, `/admin/roles`) | Implemented (M2 Stage 5): organisation-scoped search/filter/pagination, invite, resend/revoke invitation, assign/revoke role, enable/disable account (disabling revokes sessions and pending invitations; re-enabling an account that never set a password returns it to `INVITED`, never `ACTIVE`, and a new invitation can then be sent — also after a revoke). Every mutation re-reads the actor's permissions inside its transaction; actors cannot change their own roles or status; roles are fixed (read-only, no custom roles) |
+| Audit writes for identity changes | `recordAudit()` with per-event allowlisted metadata (M2 Stage 2); written by registration, verification and invitation use cases in the same transaction (Stage 3), password/account use cases (Stage 4) and user administration (Stage 5); per-user activity shown on `/admin/users/[id]` to holders of `audit.read` |
 | Common-password check | Planned (M2) — not implemented |
 | HTTP security headers / CSP, `poweredByHeader: false`, `serverActions.allowedOrigins` | Planned (M7, before production) |
 | `pnpm audit` in CI | Planned — CI currently runs lint, typecheck, tests, circular check, build |

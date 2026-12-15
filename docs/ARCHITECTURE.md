@@ -103,8 +103,9 @@ approveIssuanceBatchAction(input)
 src/
 ├── app/                      # routing only: pages, layouts, route handlers
 │   ├── (marketing)/          # /
-│   ├── (auth)/               # /login /register /forgot-password /reset-password /verify-email
-│   ├── (admin)/admin/...     # staff area
+│   ├── (auth)/               # /login /register /forgot-password /reset-password /verify-email /accept-invitation
+│   ├── (account)/account/    # profile, password, sign out everywhere (any signed-in user)
+│   ├── (admin)/admin/...     # staff area (users, roles, …)
 │   ├── (portal)/portal/...   # participant area
 │   ├── verify/[token]/       # public verification
 │   ├── credentials/[token]/  # public achievement page
@@ -148,20 +149,20 @@ modules/<name>/
 
 ### Request context
 
-*Planned — introduced with the first use cases that need it (Milestone 2). Today the `Actor` returned by `requireActor()` carries `userId`, `organisationId` and `permissions`.*
+*Implemented in Milestone 2 for the identity module (`src/modules/identity/application/deps.ts`); later modules follow the same shape.*
 
-Every use case receives a `Ctx`:
+A use case receives its dependencies, the actor and the request context separately:
 
 ```ts
-type Ctx = {
-  actor: { userId: string; permissions: ReadonlySet<Permission> } | null;
-  organisationId: string;
-  requestId: string;
-  now: Date;
-};
+type IdentityDeps = { store; mailer; limiter; appUrl: string; now: () => Date };
+type ActorRef = { userId: string; organisationId: string }; // identity only
+type RequestContext = { organisationId: string; ip: string | null };
 ```
 
-`organisationId` comes from the server session/seeded org — never from the client.
+- `organisationId` comes from the server session / seeded organisation — never from the client. Use cases scope every read and write to it.
+- `ActorRef` deliberately carries no permissions: mutating use cases re-read the actor's status and permissions inside their transaction (`loadManager`), so a permission revoked a moment earlier can't be used. Server actions still call `requirePermission()` first as the outer check.
+- `ip` comes from the configured `CLIENT_IP_HEADER` and is used for per-IP rate limits and audit rows; when unknown it is `null` and per-IP limits are skipped.
+- Time comes from `deps.now()` so tests can control it. A request id is not yet propagated (`AuditLog.requestId` stays null).
 
 ### Errors
 
@@ -169,7 +170,7 @@ Domain errors are typed (`DomainError` with a stable `code`). Actions map them t
 
 ### Audit
 
-*Planned for Milestone 2 (the `AuditLog` table exists; no code writes to it yet).* `audit.record(tx, { action, entityType, entityId, before?, after?, metadata })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Secrets, tokens and password hashes are never written.
+*Implemented in Milestone 2* (`src/modules/audit`). `recordAudit(tx, { action, organisationId, actorId, entityType, entityId, metadata, ip })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Each action has a strict, allowlisted metadata schema (`src/modules/audit/domain/events.ts`); unknown keys are rejected, and secrets, tokens and password hashes have no field to go in. `listAuditEntries()` reads entries back, organisation-scoped (used for the per-user activity history in `/admin/users/[id]`).
 
 ### Configuration
 
