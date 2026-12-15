@@ -1,6 +1,6 @@
 # CertifyHub — Technical Architecture
 
-Status: **Accepted** · 2026-12-10 · implementation notes updated 2026-12-11 (Milestone 1 complete)
+Status: **Accepted** · 2026-12-10 · implementation notes updated 2026-12-15 (Milestone 2)
 
 ## 1. Style: modular monolith
 
@@ -46,7 +46,7 @@ One Next.js application with strictly separated domain modules. No microservices
 
 Major versions are frozen for the MVP. Upgrades go through an ADR.
 
-Libraries are installed in the milestone that first uses them. As of Milestone 1, React Hook Form, TanStack Table, Playwright, `qrcode`, ExcelJS and Papa Parse are chosen but **not yet installed**.
+Libraries are installed in the milestone that first uses them. As of Milestone 2, React Hook Form, TanStack Table, `qrcode`, ExcelJS and Papa Parse are chosen but **not yet installed** (identity forms use React's `useActionState`). Playwright is installed for E2E tests only; PDF rendering arrives in M5.
 
 ## 3. Request flow
 
@@ -79,7 +79,7 @@ PostgreSQL
 - Domain code (`modules/*/domain`) imports nothing from Next.js, Prisma or Auth.js. It is plain TypeScript and unit-testable.
 - Reads for pages go through `queries/` functions (the Data Access Layer) that also enforce auth and return DTOs — never raw Prisma models — to components.
 - Every DAL module starts with `import "server-only"`.
-- `proxy.ts` is used only for cheap optimistic redirects (e.g. no session cookie → `/login`). It is **not** a security boundary.
+- `proxy.ts` chooses the HTTP status of protected pages: 307 to `/login`, 403 or 404, from the rules in `src/lib/auth/page-rules.ts`. Pages can't do it, because with Cache Components the static shell is already sent as a 200. This costs one extra session and permission lookup per page request. It is **not** a security boundary. A new protected page needs a rule there (a unit test enforces it).
 - **Cache Components is enabled.** Anything that reads the session (`cookies()`/`headers()`) must render inside `<Suspense>`. Identity reads use `React.cache` (per request), never `use cache: private`: a browser-cached actor could outlive a revoked session.
 - Pages use `requirePermissionForPage()` (redirects to `/login` or `/forbidden`); actions and use cases use `requireActor()` / `requirePermission()` (throw `UnauthenticatedError` / `ForbiddenError`). All live in `src/lib/auth/dal.ts`, which wraps the framework-free `resolveActor()` in `src/lib/auth/actor.ts` (re-reads status, session version and organisation-scoped roles from the database on every request).
 
@@ -230,15 +230,18 @@ Rule: every milestone builds, passes lint/typecheck/tests and is reviewed before
 | Security    | Access control, IDOR, invalid tokens, upload abuse, formula injection  |
 | Performance | 500+ row imports, batch issuance                                       |
 
-**How tests run today (Milestone 1)**
+**How tests run today**
 
 | Command | What it runs |
 | ------- | ------------ |
 | `pnpm test:unit` | `tests/unit/**` and `src/**/*.test.ts`; no database |
 | `pnpm test:integration` | `tests/integration/**` against real PostgreSQL |
 | `pnpm test` | both Vitest projects |
+| `pnpm test:e2e` | `tests/e2e/**` in Chromium against the standalone production build (`pnpm build` first), `certifyhub_test` and Mailpit |
 
-Integration tests use **only** `TEST_DATABASE_URL`, which must name the database `certifyhub_test` (checked from the URL and again with `SELECT current_database()` before anything runs; there is no fallback to `DATABASE_URL`). Global setup applies migrations and runs the real seed; fixtures are marked (`*@it.certifyhub.test`, `it-*` organisation slugs) and removed after each file and at the end of the run. CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit, integration, circular-import check and build on every push and pull request to `main`. E2E (Playwright) starts in Milestone 2.
+Integration tests use **only** `TEST_DATABASE_URL`, which must name the database `certifyhub_test` (checked from the URL and again with `SELECT current_database()` before anything runs; there is no fallback to `DATABASE_URL`). Global setup applies migrations and runs the real seed; fixtures are marked (`*@it.certifyhub.test`, `it-*` organisation slugs) and removed after each file and at the end of the run. CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit, integration, circular-import check, build and E2E on every push and pull request to `main`.
+
+E2E tests use the same database guard. They start their own server on port 3100, read real emails from Mailpit, and remove their fixtures (`*@e2e.certifyhub.test`) and messages before and after each run. They never retry, so a flaky test shows up. Don't run them at the same time as the integration tests: both use `certifyhub_test`.
 
 Critical E2E scenarios (MVP gate):
 
