@@ -7,6 +7,9 @@ import type { EmailMessage } from "./types";
  * so they must never be logged.
  */
 
+/** --primary from globals.css as hex: email clients support neither CSS variables nor oklch(). Keep them in step. */
+const BRAND = "#1b3a76";
+
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -18,7 +21,7 @@ function frame(paragraphs: string[], main: string, footer: string): string {
   const body = paragraphs.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`).join("");
   return `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:15px;line-height:1.5">
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px">
-<p style="margin:0 0 24px;font-weight:bold;font-size:18px">CertifyHub</p>
+<p style="margin:0 0 24px;font-weight:bold;font-size:18px;color:${BRAND}">CertifyHub</p>
 ${body}
 ${main}
 <p style="margin:24px 0 0;font-size:13px;color:#4b5563">${escapeHtml(footer)}</p>
@@ -29,7 +32,7 @@ function layout(paragraphs: string[], action: { label: string; url: string }, fo
   const url = escapeHtml(action.url);
   return frame(
     paragraphs,
-    `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px">${escapeHtml(action.label)}</a></p>
+    `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-size:14px;font-weight:bold">${escapeHtml(action.label)}</a></p>
 <p style="margin:0 0 16px;font-size:13px;color:#4b5563">If the button does not work, copy this link into your browser:<br><span style="word-break:break-all">${url}</span></p>`,
     footer,
   );
