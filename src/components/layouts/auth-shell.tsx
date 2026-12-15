@@ -24,9 +24,9 @@ export function AuthShell({
           <ShieldCheck className="size-6" aria-hidden />
           <span className="text-lg font-semibold">CertifyHub</span>
         </Link>
-        <Card>
+        <Card className="[--card-spacing:--spacing(6)]">
           <CardHeader>
-            <CardTitle>
+            <CardTitle className="text-xl font-semibold">
               <h1>{title}</h1>
             </CardTitle>
             {description && <CardDescription>{description}</CardDescription>}
