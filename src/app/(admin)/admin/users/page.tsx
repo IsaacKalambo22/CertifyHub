@@ -69,7 +69,7 @@ async function UsersTable({ searchParams }: { searchParams: SearchParams }) {
         </div>
         <div className="grid gap-1">
           <label htmlFor="role" className="text-sm font-medium">Role</label>
-          <select id="role" name="role" defaultValue={roleKey ?? ""} className="h-9 rounded-lg border bg-background px-2 text-sm">
+          <select id="role" name="role" defaultValue={roleKey ?? ""} className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50">
             <option value="">All roles</option>
             {roles.map((r) => (
               <option key={r.key} value={r.key}>{r.name}</option>
@@ -78,7 +78,7 @@ async function UsersTable({ searchParams }: { searchParams: SearchParams }) {
         </div>
         <div className="grid gap-1">
           <label htmlFor="status" className="text-sm font-medium">Status</label>
-          <select id="status" name="status" defaultValue={status ?? ""} className="h-9 rounded-lg border bg-background px-2 text-sm">
+          <select id="status" name="status" defaultValue={status ?? ""} className="h-10 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50">
             <option value="">All statuses</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>
