@@ -5,3 +5,8 @@ onlyBuiltDependencies:
   - prisma
   - sharp
   - unrs-resolver
+
+# Prisma's config loader pins effect 3.20.0, which has a ReDoS advisory (GHSA-7589-6fvf-x4pw).
+# Remove once @prisma/config depends on a fixed version.
+overrides:
+  "@prisma/config>effect": "^3.22.1"
