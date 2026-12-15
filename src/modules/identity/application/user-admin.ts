@@ -72,6 +72,45 @@ export async function getUserForAdmin(deps: IdentityDeps, actor: ActorRef, userI
   };
 }
 
+export const OVERVIEW_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type UserOverview = {
+  total: number;
+  active: number;
+  disabled: number;
+  /** ACTIVE accounts that can't use the app until they verify their email. */
+  unverified: number;
+  invitations: { usable: number; expiringSoon: number; expired: number };
+  /** One entry per UTC day, oldest first, today last; days without new users are 0. */
+  newPerDay: Array<{ day: string; count: number }>;
+};
+
+/** Figures for the administrators' dashboard, for the actor's organisation only. */
+export async function getUserOverview(deps: IdentityDeps, actor: ActorRef): Promise<UserOverview> {
+  const r = deps.store.repositories;
+  await loadManager(r, actor);
+  const now = deps.now();
+  const today = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
+  const first = new Date(today - (OVERVIEW_DAYS - 1) * DAY_MS);
+  const [status, perDay, invitations] = await Promise.all([
+    r.users.statusCounts(actor.organisationId),
+    r.users.createdPerDay(actor.organisationId, first),
+    r.invitations.pendingCounts(actor.organisationId, now, new Date(now.getTime() + 2 * DAY_MS)),
+  ]);
+  return {
+    total: status.ACTIVE + status.INVITED + status.DISABLED,
+    active: status.ACTIVE,
+    disabled: status.DISABLED,
+    unverified: status.unverified,
+    invitations,
+    newPerDay: Array.from({ length: OVERVIEW_DAYS }, (_, i) => {
+      const day = new Date(first.getTime() + i * DAY_MS).toISOString().slice(0, 10);
+      return { day, count: perDay[day] ?? 0 };
+    }),
+  };
+}
+
 export async function listRolesForAdmin(deps: IdentityDeps, actor: ActorRef) {
   const r = deps.store.repositories;
   await loadManager(r, actor);
