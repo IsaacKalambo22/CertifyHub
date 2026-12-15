@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Lint, types, tests, build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -34,7 +34,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # SMTP sink for the email delivery integration test (same tool as docker-compose.yml).
+      # SMTP sink for the email delivery and end-to-end tests (same tool as docker-compose.yml).
       mailpit:
         image: axllent/mailpit:v1.34.1
         ports:
@@ -95,3 +95,10 @@ jobs:
 
       - name: Production build
         run: pnpm build
+
+      - name: Install Chromium for the browser tests
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Runs the standalone build above against certifyhub_test and Mailpit.
+      - name: End-to-end tests (Playwright)
+        run: pnpm test:e2e
