@@ -56,9 +56,11 @@ export {
   changeUserRole,
   getRoleForAdmin,
   getUserForAdmin,
+  getUserOverview,
   grantableRoles,
   listRolesForAdmin,
   listUsers,
+  OVERVIEW_DAYS,
   setUserStatus,
   USERS_PAGE_SIZE,
 } from "./application/user-admin";
@@ -68,4 +70,5 @@ export type {
   StatusChangeResult,
   UserAdminView,
   UserListFilters,
+  UserOverview,
 } from "./application/user-admin";
