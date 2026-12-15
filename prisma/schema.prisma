@@ -139,8 +139,13 @@ model EmailVerificationToken {
   userId    String    @map("user_id")
   /// The address being verified, so a token cannot verify a different (later) email.
   email     String
-  /// SHA-256 of the raw token; the raw value only ever appears in the email.
+  /// SHA-256 of the pending token held (HttpOnly cookie) by the browser that registered. Never emailed.
   tokenHash String    @unique @map("token_hash")
+  /// HMAC of the emailed 6-digit code. Null: the address already had an account, so no code exists.
+  codeHash  String?   @map("code_hash")
+  /// Codes tried against this row.
+  attempts  Int       @default(0)
+  /// When the code expires.
   expiresAt DateTime  @map("expires_at") @db.Timestamptz
   usedAt    DateTime? @map("used_at") @db.Timestamptz
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
