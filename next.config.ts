@@ -4,8 +4,12 @@ const nextConfig: NextConfig = {
   /* config options here */
   // Self-contained server for the production Docker image (see Dockerfile).
   output: "standalone",
+  // Read at runtime by src/infrastructure/security/common-passwords.ts.
+  outputFileTracingIncludes: { "/*": ["./data/common-passwords/*"] },
   cacheComponents: true,
   partialPrefetching: true,
+  // Enables forbidden(), which gives /forbidden its 403 status.
+  experimental: { authInterrupts: true },
   // Pages reached from emailed one-time links: never leak the URL, never index.
   async headers() {
     const tokenPageHeaders = [
