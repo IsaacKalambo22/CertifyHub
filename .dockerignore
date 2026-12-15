@@ -17,6 +17,8 @@ next-env.d.ts
 .idea
 docs
 tests
+# Imports from tests/, so the type check in `next build` would fail without it.
+playwright.config.ts
 coverage
 playwright-report
 test-results
