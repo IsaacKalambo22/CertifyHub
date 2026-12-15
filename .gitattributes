@@ -1,0 +1,2 @@
+# Third-party data kept byte-for-byte as published (its SHA-256 is checked by a test).
+data/common-passwords/PwnedPasswordsTop100k.txt -text -diff
