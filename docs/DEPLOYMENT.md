@@ -1,6 +1,6 @@
 # CertifyHub — Deployment and CI
 
-Status: **Implemented (Milestone 1)** · 2026-12-11
+Status: **Implemented** · updated 2026-12-15 (Milestone 2)
 
 ## 1. Images
 
@@ -16,7 +16,7 @@ Stages: `base` (Node 24 + pnpm 10.26.0) → `deps` (`pnpm install --frozen-lockf
 The `runner` image:
 
 - contains only `.next/standalone`, `.next/static` and `public` (no source, no dev dependencies, no Prisma CLI);
-- includes the traced runtime files it needs: the Prisma query compiler (WASM), `@prisma/adapter-pg` + `pg`, and the `@node-rs/argon2` native binary for Alpine (musl);
+- includes the traced runtime files it needs: the Prisma query compiler (WASM), `@prisma/adapter-pg` + `pg`, the `@node-rs/argon2` native binary for Alpine (musl), and the common-password list (`data/common-passwords`, added by `outputFileTracingIncludes`; without it nobody can set a password);
 - runs as the non-root `node` user (uid 1000); application files are root-owned and read-only, only `.next/cache` is writable;
 - listens on `PORT=3000`, `HOSTNAME=0.0.0.0`; exposes only 3000;
 - has a Docker `HEALTHCHECK` that calls `GET /api/health` every 30 s.
@@ -38,7 +38,7 @@ Set these on the container (Dokploy: application → Environment):
 | `ORGANISATION_SLUG` | no | Defaults to `default`; must match the seeded organisation |
 | `SMTP_URL` | for email | `smtp://` or `smtps://` URL with credentials, e.g. `smtps://user:pass@smtp.example.org:465`. Unset: verification and invitation emails are not sent and the app says so (it never claims success) |
 | `EMAIL_FROM` | for email | Sender, e.g. `CertifyHub <no-reply@certify.example.org>` |
-| `CLIENT_IP_HEADER` | recommended | The header your reverse proxy **sets** to the client IP (e.g. `x-real-ip`; Traefik/Dokploy: `x-forwarded-for`, of which the right-most entry is used). Only configure a header the proxy overwrites, or clients can spoof it. Unset: per-IP rate limits are skipped (per-account limits still apply) |
+| `CLIENT_IP_HEADER` | **yes, in production** | The header your reverse proxy **sets** to the client IP (e.g. `x-real-ip`; Traefik/Dokploy: `x-forwarded-for`, of which the right-most entry is used). Only configure a header the proxy overwrites, or clients can spoof it. Unset: the app still starts, but per-IP rate limits are skipped, so one client can register accounts and trigger emails without limit (per-account limits still apply) |
 
 The `migrate` image needs `DATABASE_URL`; for seeding also `ORGANISATION_SLUG`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`.
 
@@ -57,7 +57,7 @@ Migrations never run on application startup (several replicas starting at once m
      -e SEED_ADMIN_EMAIL=... -e SEED_ADMIN_PASSWORD=... \
      certifyhub-migrate pnpm exec prisma db seed
    ```
-   The seed is idempotent; re-running it re-applies the permission catalogue and never changes an existing admin's password.
+   Use a long random `SEED_ADMIN_PASSWORD`: the seed doesn't check it against the common-password list. The seed is idempotent; re-running it re-applies the permission catalogue and never changes an existing admin's password.
 4. Deploy the `runner` image and wait for the health check to pass.
 
 ## 4. Health check
@@ -82,9 +82,9 @@ docker rm -f certifyhub-local
 
 `.github/workflows/ci.yml` runs on every push to `main` and every pull request targeting `main`:
 
-checkout → pnpm (version from `packageManager`) → Node 24 with pnpm cache → per-run `AUTH_SECRET` → `pnpm install --frozen-lockfile` → `prisma validate` → `prisma generate` → `prisma migrate deploy` (CI test database) → lint → typecheck → unit tests → integration tests → circular-import check → production build.
+checkout → pnpm (version from `packageManager`) → Node 24 with pnpm cache → per-run `AUTH_SECRET` → `pnpm install --frozen-lockfile` → `prisma validate` → `prisma generate` → `prisma migrate deploy` (CI test database) → lint → typecheck → unit tests → integration tests → circular-import check → production build → install Chromium → E2E tests against that build.
 
-- PostgreSQL 17 runs as a service container with database `certifyhub_test` and throwaway credentials; CI has no development database.
+- PostgreSQL 17 and Mailpit run as service containers; PostgreSQL has the database `certifyhub_test` and throwaway credentials; CI has no development database.
 - Actions are pinned to commit SHAs (checkout v7.0.1, setup-node v7.2.0, pnpm/action-setup v6.1.1).
 - No repository secrets are required. Any failing step fails the job; nothing uses `continue-on-error`.
 - Results: GitHub → **Actions** tab → workflow **CI** → the run for your commit or pull request. To require it before merging, add the `Lint, types, tests, build` check under Settings → Branches → branch protection for `main`.
@@ -98,4 +98,8 @@ pnpm lint && pnpm typecheck
 pnpm test:unit && pnpm test:integration
 pnpm check:circular
 pnpm build
+pnpm exec playwright install chromium   # once
+pnpm test:e2e
 ```
+
+Playwright no longer provides Chromium for macOS 13. There, skip the install and use the installed Chrome: `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e`.
