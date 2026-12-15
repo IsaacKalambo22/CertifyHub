@@ -172,6 +172,10 @@ Domain errors are typed (`DomainError` with a stable `code`). Actions map them t
 
 *Implemented in Milestone 2* (`src/modules/audit`). `recordAudit(tx, { action, organisationId, actorId, entityType, entityId, metadata, ip })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Each action has a strict, allowlisted metadata schema (`src/modules/audit/domain/events.ts`); unknown keys are rejected, and secrets, tokens and password hashes have no field to go in. `listAuditEntries()` reads entries back, organisation-scoped (used for the per-user activity history in `/admin/users/[id]`).
 
+### Admin dashboard
+
+`/admin/dashboard` shows a section only to people who hold the permission behind it, and only figures that exist. Milestone 2 provides users, invitations, roles, failed sign-ins and recent activity. Each later module adds its own PRD §8 figures when it ships: participants, programmes and enrolments (M3), results (M4), certificates (M5), verification (M6). A new audit action needs a sentence in `src/components/admin/activity-text.ts` (the type check enforces it).
+
 ### Configuration
 
 `src/config/env.ts` parses `process.env` with Zod when first imported and fails fast. No other application code under `src/` reads `process.env` (Auth.js reads `AUTH_SECRET`/`AUTH_URL` itself; `prisma.config.ts` and `prisma/seed.ts` read `DATABASE_URL` and seed variables). Because the parse runs when server modules load, `next build` also needs these variables; the Dockerfile supplies build-only placeholders (see [DEPLOYMENT.md](DEPLOYMENT.md)).
