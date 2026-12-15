@@ -14,6 +14,7 @@ import { loginAction, type LoginState } from "@/lib/auth/actions/session";
 /** Fixed messages selected by ?notice=; the query value itself is never rendered. */
 const NOTICES: Record<string, string> = {
   "invitation-accepted": "Your account is active. Sign in with your new password.",
+  "email-verified": "Your email address is verified. Sign in to continue.",
   "password-reset": "Your password has been reset and you were signed out everywhere. Sign in with your new password.",
   "password-changed": "Your password has been changed and you were signed out everywhere. Sign in with your new password.",
   "signed-out-everywhere": "You were signed out on every device.",
