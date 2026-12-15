@@ -87,6 +87,27 @@ export class PrismaUserRepository implements UserRepository {
     return row ? toSummary(row) : null;
   }
 
+  async statusCounts(organisationId: string): Promise<Record<UserStatus, number> & { unverified: number }> {
+    const [rows, unverified] = await Promise.all([
+      this.db.user.groupBy({ by: ["status"], where: memberOf(organisationId), _count: { _all: true } }),
+      this.db.user.count({ where: { AND: [memberOf(organisationId), { status: "ACTIVE", emailVerified: null }] } }),
+    ]);
+    const count = (status: UserStatus) => rows.find((r) => r.status === status)?._count._all ?? 0;
+    return { ACTIVE: count("ACTIVE"), INVITED: count("INVITED"), DISABLED: count("DISABLED"), unverified };
+  }
+
+  async createdPerDay(organisationId: string, since: Date): Promise<Record<string, number>> {
+    // The same membership rule as memberOf(), grouped in the database.
+    const rows = await this.db.$queryRaw<Array<{ day: string; count: number }>>`
+      SELECT to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, count(*)::int AS count
+      FROM "user" u
+      WHERE u.created_at >= ${since}
+        AND (EXISTS (SELECT 1 FROM user_role r WHERE r.user_id = u.id AND r.organisation_id = ${organisationId})
+          OR EXISTS (SELECT 1 FROM invitation i WHERE i.user_id = u.id AND i.organisation_id = ${organisationId}))
+      GROUP BY 1`;
+    return Object.fromEntries(rows.map((r) => [r.day, r.count]));
+  }
+
   findById(id: string): Promise<UserRecord | null> {
     return this.db.user.findUnique({ where: { id }, select: userSelect });
   }
