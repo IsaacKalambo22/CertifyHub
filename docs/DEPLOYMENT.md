@@ -36,8 +36,9 @@ Set these on the container (Dokploy: application → Environment):
 | `APP_URL` | yes | Public base URL, e.g. `https://certify.example.org` |
 | `AUTH_URL` | recommended | Same as `APP_URL` behind a reverse proxy |
 | `ORGANISATION_SLUG` | no | Defaults to `default`; must match the seeded organisation |
-| `SMTP_URL` | for email | `smtp://` or `smtps://` URL with credentials, e.g. `smtps://user:pass@smtp.example.org:465`. Unset: verification and invitation emails are not sent and the app says so (it never claims success) |
-| `EMAIL_FROM` | for email | Sender, e.g. `CertifyHub <no-reply@certify.example.org>` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | for email | The mail server. Port 587 (default) requires STARTTLS, 465 uses TLS. User and password go together. Wins over `SMTP_URL` |
+| `SMTP_URL` | alternative | `smtp:// or `smtps://` URL with credentials, e.g. `smtps://user:pass@smtp.example.org:465`. With neither: verification and invitation emails are not sent and the app says so (it never claims success) |
+| `EMAIL_FROM` | for email | Sender, at an address the mail server lets this user send from, e.g. `CertifyHub <no-reply@certify.example.org>` |
 | `CLIENT_IP_HEADER` | **yes, in production** | The header your reverse proxy **sets** to the client IP (e.g. `x-real-ip`; Traefik/Dokploy: `x-forwarded-for`, of which the right-most entry is used). Only configure a header the proxy overwrites, or clients can spoof it. Unset: the app still starts, but per-IP rate limits are skipped, so one client can register accounts and trigger emails without limit (per-account limits still apply) |
 
 The `migrate` image needs `DATABASE_URL`; for seeding also `ORGANISATION_SLUG`, `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`.
