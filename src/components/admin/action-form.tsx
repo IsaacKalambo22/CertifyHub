@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import type { AdminActionState } from "@/lib/auth/actions/admin-users";
+import type { AdminActionState } from "@/lib/auth/actions/guarded";
 
 export type Confirmation = {
   title: string;
