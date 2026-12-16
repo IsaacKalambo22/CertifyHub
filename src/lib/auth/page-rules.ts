@@ -11,8 +11,8 @@ export type PageRule = {
   permission?: Permission;
   /** Any administrative permission; others belong in the portal. */
   staffOnly?: true;
-  /** The record the last segment names. It must exist in the actor's organisation. */
-  record?: "user" | "role";
+  /** The record the route's `[param]` names. It must exist in the actor's organisation. */
+  record?: "user" | "role" | "participant";
 };
 
 export const PAGE_RULES: readonly PageRule[] = [
@@ -20,6 +20,10 @@ export const PAGE_RULES: readonly PageRule[] = [
   { route: "/account/security" },
   { route: "/portal/dashboard" },
   { route: "/admin/dashboard", staffOnly: true },
+  { route: "/admin/participants", permission: "participants.read" },
+  { route: "/admin/participants/new", permission: "participants.create" },
+  { route: "/admin/participants/[id]", permission: "participants.read", record: "participant" },
+  { route: "/admin/participants/[id]/edit", permission: "participants.update", record: "participant" },
   { route: "/admin/users", permission: "users.manage" },
   { route: "/admin/users/new", permission: "users.manage" },
   { route: "/admin/users/[id]", permission: "users.manage", record: "user" },
@@ -41,6 +45,6 @@ export function matchPageRule(pathname: string): PageMatch | null {
   });
   const rule = candidates.find((c) => !c.route.includes("[")) ?? candidates[0];
   if (!rule) return null;
-  const recordId = rule.record ? segments[segments.length - 1] : null;
+  const recordId = rule.record ? segments[rule.route.split("/").filter(Boolean).findIndex((part) => part.startsWith("["))] : null;
   return { rule, recordId, validRecordId: recordId === null || RECORD_ID.test(recordId) };
 }
