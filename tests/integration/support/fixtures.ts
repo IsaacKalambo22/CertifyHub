@@ -39,7 +39,7 @@ export async function assignRole(userId: string, roleKey: RoleKey, organisationI
   return db.userRole.create({ data: { userId, roleId: role.id, organisationId } });
 }
 
-/** Removes everything this suite's fixtures created. Audit rows, participants and sequences block org deletion (RESTRICT). */
+/** Removes everything this suite's fixtures created. Audit rows, participants, programmes and sequences block org deletion (RESTRICT). */
 export async function removeFixtures() {
   await db.$transaction([
     // Audit rows written for fixture users in the seeded organisation (registration tests).
@@ -48,6 +48,7 @@ export async function removeFixtures() {
     db.rateLimitBucket.deleteMany({}),
     db.auditLog.deleteMany({ where: { organisation: { slug: { startsWith: FIXTURE_ORG_PREFIX } } } }),
     db.participant.deleteMany({ where: { organisation: { slug: { startsWith: FIXTURE_ORG_PREFIX } } } }),
+    db.programme.deleteMany({ where: { organisation: { slug: { startsWith: FIXTURE_ORG_PREFIX } } } }),
     db.numberSequence.deleteMany({ where: { organisation: { slug: { startsWith: FIXTURE_ORG_PREFIX } } } }),
     db.user.deleteMany({ where: { email: { endsWith: `@${FIXTURE_EMAIL_DOMAIN}` } } }),
     db.organisation.deleteMany({ where: { slug: { startsWith: FIXTURE_ORG_PREFIX } } }),
