@@ -1,6 +1,6 @@
 # CertifyHub — Technical Architecture
 
-Status: **Accepted** · 2026-12-10 · implementation notes updated 2026-12-15 (Milestone 2)
+Status: **Accepted** · 2026-12-10 · implementation notes updated 2026-12-16 (Milestone 3.2)
 
 ## 1. Style: modular monolith
 
@@ -179,6 +179,10 @@ Domain errors are typed (`DomainError` with a stable `code`). Actions map them t
 ### Participants (M3.1)
 
 `src/modules/participants` follows the identity module: `server.ts` exports the use cases and wired dependencies, `index.ts` what client components may use. Its store builds the identity repositories on the same transaction, so the actor's permissions, the change and its audit entry are one unit. Server Actions are in `actions/`. Other modules refer to participants by id; whoever adds another way to create or edit them (imports, portal linking) goes through `createParticipant`/`updateParticipant` or takes `lockRegistry()` first.
+
+### Programmes (M3.2)
+
+`src/modules/programmes` has the same shape as participants: domain rules in `domain/programme.ts` (fields, lifecycle steps and their permissions, edit and delete rules, `gradingGaps`), use cases in `application/` and Server Actions in `actions/`. Each status change is one named step (`publish`, `start`, `complete`, `archive`) with its own permission; `publish` needs `programmes.publish`, the rest `programmes.update`. Enrolments (M3.3) will reference programmes through `(organisationId, id)`, and whoever adds rules that depend on a programme's status uses `PROGRAMME_ACTIONS` and `isEditable` rather than repeating them.
 
 ### Configuration
 
