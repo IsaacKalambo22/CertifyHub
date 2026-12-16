@@ -56,6 +56,29 @@ describe("decidePageAccess", () => {
     }
   });
 
+  it("checks participants by permission first, then by organisation", async () => {
+    const participantIn = (organisationId: string) =>
+      db.participant.create({
+        data: { organisationId, participantNumber: "P-000001", firstName: "A", lastName: "B", nameKey: "a b", lastNameKey: "b", searchText: "a b p-000001" },
+      });
+    const registrar = await signedIn("REGISTRAR");
+    const officer = await signedIn("RESULTS_OFFICER");
+    const outsider = await signedIn("REGISTRAR");
+    const own = await participantIn(registrar.org.id);
+    const foreign = await participantIn(outsider.org.id);
+    for (const path of ["/admin/participants", "/admin/participants/new", `/admin/participants/${own.id}`, `/admin/participants/${own.id}/edit`]) {
+      expect([path, await registrar.visit(path)]).toEqual([path, { outcome: "allow" }]);
+    }
+    for (const path of [`/admin/participants/${foreign.id}`, `/admin/participants/${foreign.id}/edit`, "/admin/participants/nobody"]) {
+      expect([path, await registrar.visit(path)]).toEqual([path, { outcome: "not_found" }]);
+    }
+    const seen = await participantIn(officer.org.id);
+    expect(await officer.visit(`/admin/participants/${seen.id}`)).toEqual({ outcome: "allow" });
+    for (const path of ["/admin/participants/new", `/admin/participants/${seen.id}/edit`, "/admin/participants/nobody/edit"]) {
+      expect([path, await officer.visit(path)]).toEqual([path, { outcome: "forbidden" }]);
+    }
+  });
+
   it("ignores roles held in another organisation", async () => {
     const { claim } = await signedIn("SUPER_ADMIN");
     const other = await createOrganisation();
