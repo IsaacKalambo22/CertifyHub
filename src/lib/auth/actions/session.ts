@@ -38,6 +38,7 @@ export async function loginAction(_prev: LoginState, formData: FormData): Promis
   redirect(await landingPathAfterSignIn(parsed.data.email, requested || null));
 }
 
+/** Ends this session. The caller then loads /login as a new document (see SignOutButton). */
 export async function logoutAction(): Promise<void> {
-  await signOut({ redirectTo: "/login" });
+  await signOut({ redirect: false });
 }
