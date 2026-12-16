@@ -23,8 +23,17 @@ All transitions are enforced by domain policies on the server. Any transition no
 
 **Duplicate handling**
 
+- Staff form (M3.1): a taken email is refused. The same name and date of birth, or the same last name and phone, shows the matching records (archived ones too) and saves nothing until staff confirm it is a different person and give a reason. A match that appeared in the meantime is shown first. Nothing is merged automatically.
 - Import row with an email that matches an existing participant → flagged `DUPLICATE`, admin chooses *skip* or *update fields* (update creates an audit entry; never silent).
-- Import row with email matching an existing **user** → participant is linked to that user, no new account.
+- Import row with email matching an existing **user** → participant is linked to that user only if the user has verified that email; no new account.
+
+**Participant status**
+
+```
+ACTIVE ⇄ INACTIVE      ACTIVE | INACTIVE ──archive──▶ ARCHIVED ──restore──▶ ACTIVE
+```
+
+Archived records can't be edited, keep their number, email and history, and are never deleted.
 
 ## 2. Programme lifecycle
 
@@ -36,7 +45,7 @@ DRAFT ──publish──▶ PUBLISHED ──start──▶ IN_PROGRESS ──co
 
 | Transition  | Guard                                                                                  | Permission           |
 | ----------- | -------------------------------------------------------------------------------------- | -------------------- |
-| publish     | Grading configured and valid; template assigned                                        | `programmes.publish` |
+| publish     | Grading configured and valid (from M5 also: template assigned)                         | `programmes.publish` |
 | start       | Status PUBLISHED (manual, or automatic on `startDate`)                                 | `programmes.update`  |
 | complete    | Status IN_PROGRESS; sets `completionDate`                                              | `programmes.update`  |
 | archive     | No issuance batch in `PENDING_APPROVAL`, `APPROVED` or `PROCESSING`                    | `programmes.update`  |
