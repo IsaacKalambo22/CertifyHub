@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/infrastructure/database/client";
-import type { AuditAction } from "../domain/events";
+import type { AuditAction, AuditEntityType } from "../domain/events";
 
 export type AuditEntry = {
   id: string;
@@ -45,8 +45,51 @@ export async function listAuditEntries(input: {
   return rows.map((r) => ({ ...r, metadata: (r.metadata ?? {}) as Record<string, unknown> }));
 }
 
-/** An entry with the person it is about (for an invitation: the person invited). */
-export type RecentActivity = AuditEntry & { subject: { id: string; name: string | null; email: string } | null };
+export type AuditChange = AuditEntry & { before: Record<string, unknown> | null; after: Record<string, unknown> | null };
+
+/**
+ * One record's entries, newest first, WITH the before and after values, which
+ * may be personal data. The only query that returns them: callers check
+ * `audit.read` and remove the fields the reader may not see.
+ */
+export async function listEntityHistory(input: {
+  organisationId: string;
+  entityType: AuditEntityType;
+  entityId: string;
+  limit: number;
+}): Promise<AuditChange[]> {
+  const rows = await db.auditLog.findMany({
+    where: { organisationId: input.organisationId, entityType: input.entityType, entityId: input.entityId },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+    take: Math.min(input.limit, 200),
+    select: {
+      id: true,
+      action: true,
+      at: true,
+      entityType: true,
+      entityId: true,
+      metadata: true,
+      before: true,
+      after: true,
+      actor: { select: { id: true, name: true, email: true } },
+    },
+  });
+  return rows.map((r) => ({
+    ...r,
+    metadata: (r.metadata ?? {}) as Record<string, unknown>,
+    before: r.before as Record<string, unknown> | null,
+    after: r.after as Record<string, unknown> | null,
+  }));
+}
+
+/**
+ * Whom an entry is about (for an invitation: the person invited). Participants
+ * are identified by number only: the feed is a summary, not their record.
+ */
+export type ActivitySubject =
+  | { kind: "user"; id: string; name: string | null; email: string }
+  | { kind: "participant"; id: string; participantNumber: string };
+export type RecentActivity = AuditEntry & { subject: ActivitySubject | null };
 
 /** The organisation's newest entries, without sign-ins (they would drown the rest). Callers check `audit.read`. */
 export async function listRecentActivity(organisationId: string, limit: number): Promise<RecentActivity[]> {
@@ -66,13 +109,15 @@ export async function listRecentActivity(organisationId: string, limit: number):
   });
   const idsOf = (type: string) => rows.filter((r) => r.entityType === type && r.entityId).map((r) => r.entityId!);
   const person = { id: true, name: true, email: true } as const;
-  const [users, invitations] = await Promise.all([
+  const [users, invitations, participants] = await Promise.all([
     db.user.findMany({ where: { id: { in: idsOf("User") } }, select: person }),
     db.invitation.findMany({ where: { organisationId, id: { in: idsOf("Invitation") } }, select: { id: true, user: { select: person } } }),
+    db.participant.findMany({ where: { organisationId, id: { in: idsOf("Participant") } }, select: { id: true, participantNumber: true } }),
   ]);
   const subjects = new Map<string, RecentActivity["subject"]>([
-    ...users.map((u) => [u.id, u] as const),
-    ...invitations.map((i) => [i.id, i.user] as const),
+    ...users.map((u) => [u.id, { kind: "user", ...u }] as const),
+    ...invitations.map((i) => [i.id, { kind: "user", ...i.user }] as const),
+    ...participants.map((p) => [p.id, { kind: "participant", ...p }] as const),
   ]);
   return rows.map((r) => ({
     ...r,
