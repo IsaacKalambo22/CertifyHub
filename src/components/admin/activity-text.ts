@@ -25,22 +25,41 @@ const SENTENCES: Record<AuditAction, (n: Names) => string> = {
   "participant.updated": (n) => `${n.actor} edited ${n.subject}`,
   "participant.status_changed": (n) => `${n.actor} changed the status of ${n.subject}`,
   "participant.duplicate_overridden": (n) => `${n.actor} saved ${n.subject} despite a possible duplicate`,
+  "programme.created": (n) => `${n.actor} created ${n.subject}`,
+  "programme.updated": (n) => `${n.actor} edited ${n.subject}`,
+  "programme.status_changed": (n) => `${n.actor} changed the status of ${n.subject}`,
+  "programme.deleted": (n) => `${n.actor} deleted ${n.subject}`,
 };
 
 const STATUS_VERB: Record<string, string> = { DISABLED: "disabled", ACTIVE: "re-enabled", INVITED: "restored" };
 
 const PARTICIPANT_STATUS_VERB: Record<string, string> = { ACTIVE: "activated", INACTIVE: "deactivated", ARCHIVED: "archived" };
 
+const PROGRAMME_STATUS_VERB: Record<string, string> = { PUBLISHED: "published", IN_PROGRESS: "started", COMPLETED: "completed", ARCHIVED: "archived" };
+
 /** How an entry's subject is named in activity text and links. */
 export function subjectName(subject: ActivitySubject | null): string {
   if (!subject) return "a removed user";
-  return subject.kind === "participant" ? `participant ${subject.participantNumber}` : subject.name || subject.email;
+  switch (subject.kind) {
+    case "participant":
+      return `participant ${subject.participantNumber}`;
+    case "programme":
+      return `programme ${subject.code}`;
+    default:
+      return subject.name || subject.email;
+  }
+}
+
+/** A deleted programme has no row to name it; its deletion entry kept the code. */
+function missingSubjectName(entry: Pick<RecentActivity, "entityType" | "metadata">): string {
+  if (entry.entityType !== "Programme") return subjectName(null);
+  return typeof entry.metadata.code === "string" ? `programme ${entry.metadata.code}` : "a deleted programme";
 }
 
 export function describeActivity(entry: Omit<RecentActivity, "at" | "id">, roleName: (key: string) => string): string {
   const names: Names = {
     actor: entry.actor?.name || entry.actor?.email || "The system",
-    subject: subjectName(entry.subject),
+    subject: entry.subject ? subjectName(entry.subject) : missingSubjectName(entry),
     self: !entry.actor || entry.actor.id === entry.subject?.id,
     role: roleName(String(entry.metadata.roleKey ?? "")),
   };
@@ -48,6 +67,8 @@ export function describeActivity(entry: Omit<RecentActivity, "at" | "id">, roleN
   if (verb) return `${names.actor} ${verb} the account of ${names.subject}`;
   const participantVerb = entry.action === "participant.status_changed" && PARTICIPANT_STATUS_VERB[String(entry.metadata.to)];
   if (participantVerb) return `${names.actor} ${participantVerb} ${names.subject}`;
+  const programmeVerb = entry.action === "programme.status_changed" && PROGRAMME_STATUS_VERB[String(entry.metadata.to)];
+  if (programmeVerb) return `${names.actor} ${programmeVerb} ${names.subject}`;
   const sentence = (SENTENCES as Record<string, ((n: Names) => string) | undefined>)[entry.action];
   const text = sentence ? sentence(names) : entry.action;
   return text.charAt(0).toUpperCase() + text.slice(1);
