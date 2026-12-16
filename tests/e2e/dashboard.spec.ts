@@ -23,9 +23,9 @@ test("an administrator sees figures, recent activity and links to the matching l
   await expect(page.getByRole("navigation", { name: "Administration" }).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
 });
 
-test("staff without user administration see no user figures", async ({ browser }) => {
+test("staff without user administration see participant figures but no user figures", async ({ browser }) => {
   const { page } = await signedIn(browser, await createUser("registrar", ["REGISTRAR"]));
-  await expect(page.getByRole("heading", { name: "Nothing to show yet" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Participants at a glance" })).toBeVisible();
   for (const text of ["Open invitations", "Recent activity", "Invite user"]) await expect(page.getByText(text)).toHaveCount(0);
 });
 
