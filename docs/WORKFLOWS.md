@@ -1,6 +1,6 @@
 # CertifyHub — Workflows and State Machines
 
-Status: **Accepted** · 2026-12-10 · design; implementation starts in Milestone 2 (identity) and Milestone 3 (participants)
+Status: **Accepted** · 2026-12-10 · design; implementation starts in Milestone 2 (identity) and Milestone 3 (participants, programmes)
 
 All transitions are enforced by domain policies on the server. Any transition not listed is rejected.
 
@@ -51,6 +51,15 @@ DRAFT ──publish──▶ PUBLISHED ──start──▶ IN_PROGRESS ──co
 | archive     | No issuance batch in `PENDING_APPROVAL`, `APPROVED` or `PROCESSING`                    | `programmes.update`  |
 
 Grading mode cannot change once any result exists (BR-005).
+
+*Implemented in M3.2 (decisions of 2026-12-16):*
+
+- **Start is manual.** The list and dashboard flag published programmes whose start date has come ("due to start"); automatic start waits for a background job.
+- **Completing** records today's date (UTC) as the completion date.
+- **Editing:** a draft can change everything; a published or in-progress programme everything except its code, and its grading must stay complete; completed and archived programmes are read-only. Every edit records old and new values in the audit log.
+- **Deleting** needs `programmes.update` and is possible only in `DRAFT` or `PUBLISHED`. From M3.3 it also needs no enrolments (the enrolment foreign key refuses it as well). The audit entries stay.
+- No step goes back: a published programme can't return to draft, and an archived one stays archived.
+- Grade boundaries are configured from M4; the template guard on publish arrives with M5; the issuance-batch guard on archive with M5.
 
 ## 3. Import pipeline
 
