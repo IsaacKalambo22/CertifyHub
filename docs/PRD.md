@@ -100,7 +100,9 @@ Detailed step-by-step flows and state machines live in [WORKFLOWS.md](WORKFLOWS.
 | Linked user        | Optional                          |
 | Status             | `ACTIVE` / `INACTIVE` / `ARCHIVED` |
 
-National ID numbers and similar sensitive data are not collected.
+National ID numbers and similar sensitive data are not collected. Gender, date of birth, nationality and address are shown only to staff with `participants.update`.
+
+**Possible duplicates.** The participant number and the email (ignoring case) are unique in the organisation. The same name and date of birth, or the same last name and phone number, give a warning: staff either use the existing record or save with a reason, which is audited. Records are never merged automatically.
 
 Operations: create, edit, view profile, search/filter, bulk import, bulk enrol, export, view programme history, view certificate history, activate/deactivate.
 
@@ -110,16 +112,16 @@ A participant record exists independently of a login account.
 
 A programme is an externally delivered course, workshop, assessment or certification activity.
 
-Fields: code (unique per org), title, description, provider, start date, end date, registration deadline, completion date, grading configuration, certificate template, self-enrolment flag, status.
+Fields: code (unique per org), title, description, provider, start date, end date, registration deadline, completion date, capacity (empty: unlimited), delivery mode, location, grading configuration, certificate template, self-enrolment flag, status.
 
 Status: `DRAFT → PUBLISHED → IN_PROGRESS → COMPLETED → ARCHIVED`. A programme cannot be archived while an issuance batch is incomplete.
 
 ### 5.4 Enrolments
 
 - A participant may enrol in many programmes.
-- Fields: enrolment number, participant, programme, registration date, source (`SELF`, `ADMIN`, `IMPORT`), status, completion status, assessment status.
+- Fields: enrolment number, participant, programme, registration date, source (`SELF`, `ADMIN`, `IMPORT`), status. There is one status; the assessment outcome comes from the result (M4).
 - Status: `REGISTERED`, `ENROLLED`, `IN_PROGRESS`, `COMPLETED`, `WITHDRAWN`, `CANCELLED`.
-- Self-enrolment only into `PUBLISHED` programmes with self-enrolment enabled and before the registration deadline.
+- Self-enrolment only into `PUBLISHED` programmes with self-enrolment enabled and before the registration deadline. It starts as `REGISTERED`; staff confirm it.
 - Account registration and programme registration are separate operations.
 
 ### 5.5 Results
