@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_METADATA_SCHEMAS, AuditMetadataError, parseAuditMetadata } from "@/modules/audit/domain/events";
+import { AUDIT_METADATA_SCHEMAS, AuditMetadataError, parseAuditChange, parseAuditMetadata } from "@/modules/audit/domain/events";
 
 describe("audit metadata allowlist", () => {
   it("accepts metadata matching the event's schema", () => {
@@ -36,6 +36,16 @@ describe("audit metadata allowlist", () => {
     expect(() => parseAuditMetadata("toString", {})).toThrow(AuditMetadataError);
     expect(() => parseAuditMetadata("user.status_changed", { from: "ACTIVE", to: "GONE" })).toThrow();
     expect(() => parseAuditMetadata("user.role_assigned", { roleKey: "<script>" })).toThrow();
+  });
+
+  it("keeps personal values out of metadata, and before/after to declared fields", () => {
+    expect(() => parseAuditMetadata("participant.updated", { fields: ["address"], address: "1 Main St" })).toThrow(AuditMetadataError);
+    expect(() => parseAuditMetadata("participant.duplicate_overridden", { matches: [], reason: "twin" })).toThrow(AuditMetadataError);
+    expect(parseAuditChange("participant.updated", "before", { address: null })).toEqual({ address: null });
+    expect(() => parseAuditChange("participant.updated", "after", { passport: "X1" })).toThrow(AuditMetadataError);
+    expect(() => parseAuditChange("participant.updated", "after", undefined)).toThrow(AuditMetadataError);
+    expect(() => parseAuditChange("user.signed_in", "after", { email: "a@b.test" })).toThrow(AuditMetadataError);
+    expect(parseAuditChange("user.signed_in", "after", undefined)).toBeNull();
   });
 
   it("defines no metadata field that could carry a credential", () => {
