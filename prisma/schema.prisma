@@ -1,7 +1,7 @@
 // CertifyHub schema. See docs/DATABASE.md for the full logical model.
 // Milestones 1-2 cover identity, access control, account tokens, rate limiting
-// and audit; M3.1 adds participants. Later stages and milestones add
-// programmes, enrolments, imports, results and certificates.
+// and audit; M3.1 adds participants, M3.2 programmes. Later stages and
+// milestones add enrolments, imports, results and certificates.
 
 generator client {
   provider = "prisma-client"
@@ -36,6 +36,7 @@ model Organisation {
 
   participants    Participant[]
   numberSequences NumberSequence[]
+  programmes      Programme[]
 
   @@map("organisation")
 }
@@ -77,6 +78,8 @@ model User {
   auditLogs               AuditLog[]
   participantsCreated     Participant[]            @relation("ParticipantCreatedBy")
   participantsUpdated     Participant[]            @relation("ParticipantUpdatedBy")
+  programmesCreated       Programme[]              @relation("ProgrammeCreatedBy")
+  programmesUpdated       Programme[]              @relation("ProgrammeUpdatedBy")
 
   @@map("user")
 }
@@ -319,6 +322,86 @@ model NumberSequence {
 
   @@id([organisationId, key])
   @@map("number_sequence")
+}
+
+// ---------------------------------------------------------------------------
+// Programmes (externally delivered training; CertifyHub records, never hosts)
+// ---------------------------------------------------------------------------
+
+enum ProgrammeStatus {
+  DRAFT
+  PUBLISHED
+  IN_PROGRESS
+  COMPLETED
+  ARCHIVED
+}
+
+enum DeliveryMode {
+  IN_PERSON
+  ONLINE
+  BLENDED
+}
+
+enum GradingMode {
+  NUMERICAL
+  PASS_FAIL
+}
+
+model Programme {
+  id                        String          @id @default(cuid(2))
+  organisationId            String          @map("organisation_id")
+  /// Upper-case letters, digits and hyphens. Fixed once the programme leaves DRAFT.
+  code                      String
+  title                     String
+  description               String?
+  provider                  String?
+  startDate                 DateTime?       @map("start_date") @db.Date
+  endDate                   DateTime?       @map("end_date") @db.Date
+  /// Last day of registration, inclusive.
+  registrationDeadline      DateTime?       @map("registration_deadline") @db.Date
+  /// Set when the programme is completed, never by the form.
+  completionDate            DateTime?       @map("completion_date") @db.Date
+  /// Null: unlimited.
+  capacity                  Int?
+  deliveryMode              DeliveryMode    @map("delivery_mode")
+  location                  String?
+  selfEnrolmentEnabled      Boolean         @default(false) @map("self_enrolment_enabled")
+  /// Null: certificates don't expire.
+  certificateValidityMonths Int?            @map("certificate_validity_months")
+  status                    ProgrammeStatus @default(DRAFT)
+  createdById               String?         @map("created_by_id")
+  updatedById               String?         @map("updated_by_id")
+  createdAt                 DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                 DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  organisation Organisation      @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  createdBy    User?             @relation("ProgrammeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?             @relation("ProgrammeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  grading      ProgrammeGrading?
+
+  /// Target for composite foreign keys (enrolments), so nothing can link a programme across organisations.
+  @@unique([organisationId, id])
+  @@unique([organisationId, code])
+  @@index([organisationId, status, startDate])
+  @@index([createdById])
+  @@index([updatedById])
+  @@map("programme")
+}
+
+/// Exactly one per programme (BR-005). A draft may be incomplete; publishing needs it complete.
+model ProgrammeGrading {
+  programmeId     String      @id @map("programme_id")
+  mode            GradingMode
+  minimumScore    Decimal?    @map("minimum_score") @db.Decimal(7, 2)
+  maximumScore    Decimal?    @map("maximum_score") @db.Decimal(7, 2)
+  passingScore    Decimal?    @map("passing_score") @db.Decimal(7, 2)
+  decimalPlaces   Int         @default(0) @map("decimal_places")
+  /// Configured from M4. Empty until then.
+  gradeBoundaries Json?       @map("grade_boundaries")
+
+  programme Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+
+  @@map("programme_grading")
 }
 
 // ---------------------------------------------------------------------------
