@@ -46,7 +46,7 @@ async function removeFixtures(client: Client) {
   const emails = `%@${FIXTURE_EMAIL_DOMAIN}`;
   await client.query("BEGIN");
   try {
-    for (const table of ["audit_log", "participant", "number_sequence"]) {
+    for (const table of ["audit_log", "participant", "programme", "number_sequence"]) {
       await client.query(`DELETE FROM ${table} WHERE organisation_id IN (SELECT id FROM organisation WHERE slug LIKE $1)`, [orgs]);
     }
     await client.query(`DELETE FROM "user" WHERE email LIKE $1`, [emails]);
