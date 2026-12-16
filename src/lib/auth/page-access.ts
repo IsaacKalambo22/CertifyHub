@@ -1,8 +1,9 @@
 import "server-only";
 import { identityStore } from "@/modules/identity/server";
+import { participantDeps } from "@/modules/participants/server";
 import { hasPermissions, isStaff } from "@/lib/permissions";
 import { resolveActor } from "./actor";
-import { matchPageRule } from "./page-rules";
+import { matchPageRule, type PageRule } from "./page-rules";
 
 export type PageAccess =
   | { outcome: "allow" }
@@ -38,7 +39,14 @@ export async function decidePageAccess(pathname: string, claim: SessionClaim, or
   return { outcome: "allow" };
 }
 
-async function recordExists(kind: "user" | "role", id: string, organisationId: string): Promise<boolean> {
+async function recordExists(kind: NonNullable<PageRule["record"]>, id: string, organisationId: string): Promise<boolean> {
   const { users, roles } = identityStore.repositories;
-  return (kind === "user" ? await users.findMember(organisationId, id) : await roles.findByKey(id)) !== null;
+  switch (kind) {
+    case "user":
+      return (await users.findMember(organisationId, id)) !== null;
+    case "role":
+      return (await roles.findByKey(id)) !== null;
+    case "participant":
+      return (await participantDeps.store.repositories.participants.find(organisationId, id)) !== null;
+  }
 }
