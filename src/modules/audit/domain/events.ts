@@ -6,7 +6,9 @@ import { z } from "zod";
  * password, token, token hash or secret can never reach audit_log by
  * accident. Add a schema here before recording a new action.
  *
- * Values are limited to identifiers, enums, role keys and timestamps.
+ * Metadata values are limited to identifiers, enums, role keys and timestamps,
+ * because general activity views show them. Personal values go in `before` and
+ * `after` (AUDIT_CHANGE_SCHEMAS), which those views never read.
  */
 const roleKey = z.string().regex(/^[A-Z_]{1,64}$/);
 const id = z.string().min(1).max(64);
@@ -18,6 +20,21 @@ const emailTemplate = z.enum([
   "existing_account_notice",
   "password_changed_notice",
 ]);
+
+const participantNumber = z.string().regex(/^P-[0-9]{6,}$/);
+const participantStatus = z.enum(["ACTIVE", "INACTIVE", "ARCHIVED"]);
+const participantField = z.enum([
+  "firstName",
+  "middleName",
+  "lastName",
+  "email",
+  "phone",
+  "gender",
+  "dateOfBirth",
+  "nationality",
+  "address",
+]);
+const duplicateRule = z.enum(["NAME_AND_DATE_OF_BIRTH", "LAST_NAME_AND_PHONE"]);
 
 export const AUDIT_METADATA_SCHEMAS = {
   "user.registered": z.strictObject({}),
@@ -38,15 +55,52 @@ export const AUDIT_METADATA_SCHEMAS = {
   "invitation.revoked": z.strictObject({ invitationId: id }),
   "invitation.accepted": z.strictObject({ invitationId: id }),
   "email.delivery_failed": z.strictObject({ template: emailTemplate }),
+  "participant.created": z.strictObject({ participantNumber }),
+  "participant.updated": z.strictObject({ fields: z.array(participantField).min(1) }),
+  "participant.status_changed": z.strictObject({ from: participantStatus, to: participantStatus }),
+  // Saved although it resembles other records. The reason staff gave is in `after`.
+  "participant.duplicate_overridden": z.strictObject({
+    matches: z.array(z.strictObject({ participantId: id, rules: z.array(duplicateRule).min(1) })).min(1),
+  }),
+} as const;
+
+/** The fields of a participant, as they were or became. Dates are YYYY-MM-DD. */
+const participantValues = z.strictObject({
+  firstName: z.string(),
+  middleName: z.string().nullable(),
+  lastName: z.string(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  gender: z.string().nullable(),
+  dateOfBirth: z.iso.date().nullable(),
+  nationality: z.string().nullable(),
+  address: z.string().nullable(),
+}).partial();
+
+/**
+ * Strict schemas for the `before` and `after` columns, for the actions that
+ * use them. They may hold personal data: only listEntityHistory() reads them,
+ * and its callers decide who may see which field.
+ */
+export const AUDIT_CHANGE_SCHEMAS = {
+  "participant.updated": { before: participantValues, after: participantValues },
+  "participant.duplicate_overridden": { before: null, after: z.strictObject({ reason: z.string().min(1).max(500) }) },
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_METADATA_SCHEMAS;
 export type AuditMetadata<A extends AuditAction> = z.input<(typeof AUDIT_METADATA_SCHEMAS)[A]>;
 
-export const AUDIT_ENTITY_TYPES = ["User", "Invitation", "Organisation"] as const;
+export const AUDIT_ENTITY_TYPES = ["User", "Invitation", "Organisation", "Participant"] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
-type EventFor<A extends AuditAction> = {
+type ParticipantValues = z.input<typeof participantValues>;
+type ChangesFor<A extends AuditAction> = A extends "participant.updated"
+  ? { before: ParticipantValues; after: ParticipantValues }
+  : A extends "participant.duplicate_overridden"
+    ? { before?: undefined; after: { reason: string } }
+    : { before?: undefined; after?: undefined };
+
+type EventFor<A extends AuditAction> = ChangesFor<A> & {
   action: A;
   organisationId: string;
   /** Null for system or anonymous actions (e.g. self-registration). */
@@ -70,7 +124,21 @@ export class AuditMetadataError extends Error {
 /** Validates metadata against the action's allowlist. Throws on unknown actions or keys. */
 export function parseAuditMetadata(action: string, metadata: unknown): Record<string, unknown> {
   if (!Object.hasOwn(AUDIT_METADATA_SCHEMAS, action)) throw new AuditMetadataError(action, "unknown action");
-  const result = AUDIT_METADATA_SCHEMAS[action as AuditAction].safeParse(metadata);
+  return parseStrict(action, AUDIT_METADATA_SCHEMAS[action as AuditAction], metadata);
+}
+
+/** Validates one side of a change. Actions that don't declare it must not send it. */
+export function parseAuditChange(action: string, side: "before" | "after", value: unknown): Record<string, unknown> | null {
+  const schema = Object.hasOwn(AUDIT_CHANGE_SCHEMAS, action)
+    ? AUDIT_CHANGE_SCHEMAS[action as keyof typeof AUDIT_CHANGE_SCHEMAS][side]
+    : null;
+  if (schema) return parseStrict(action, schema, value);
+  if (value !== undefined) throw new AuditMetadataError(action, `"${side}" values are not expected`);
+  return null;
+}
+
+function parseStrict(action: string, schema: z.ZodType, value: unknown): Record<string, unknown> {
+  const result = schema.safeParse(value);
   // Report paths and codes only: never echo the rejected values (they may be secrets).
   if (!result.success) {
     const issues = result.error.issues
