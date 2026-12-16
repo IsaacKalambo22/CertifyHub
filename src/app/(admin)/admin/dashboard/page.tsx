@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { MailQuestion, ShieldAlert, UserCheck, UserPlus, Users } from "lucide-react";
-import { describeActivity } from "@/components/admin/activity-text";
+import { Archive, CalendarPlus, GraduationCap, MailQuestion, MailX, ShieldAlert, UserCheck, UserPlus, Users } from "lucide-react";
+import { describeActivity, subjectName } from "@/components/admin/activity-text";
 import { DailyColumns } from "@/components/admin/daily-columns";
 import { formatDateTime } from "@/components/admin/display";
 import { StatTile } from "@/components/admin/stat-tile";
@@ -15,13 +15,14 @@ import { requireActorForPage, type Actor } from "@/lib/auth/dal";
 import { isStaff, ROLES, type RoleKey } from "@/lib/permissions";
 import { countAuditEntries, listRecentActivity } from "@/modules/audit";
 import { getUserOverview, identityDeps, listRolesForAdmin } from "@/modules/identity/server";
+import { getParticipantOverview, PARTICIPANT_OVERVIEW_DAYS, participantDeps } from "@/modules/participants/server";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 /*
  * Each section shows figures only to people who hold the permission behind
  * them, and only figures that exist. Later modules add their own sections
- * (PRD §8: participants, programmes, results, certificates, verification).
+ * (PRD §8: programmes, results, certificates, verification).
  */
 export default function AdminDashboardPage() {
   return (
@@ -38,6 +39,7 @@ async function Dashboard() {
   if (!isStaff(actor.permissions)) redirect("/portal/dashboard");
   const managesUsers = actor.permissions.has("users.manage");
   const readsAudit = actor.permissions.has("audit.read");
+  const readsParticipants = actor.permissions.has("participants.read");
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -51,15 +53,31 @@ async function Dashboard() {
             ))}
           </div>
         </div>
-        {managesUsers && (
-          <Button asChild>
-            <Link href="/admin/users/new">
-              <UserPlus aria-hidden />
-              Invite user
-            </Link>
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {actor.permissions.has("participants.create") && (
+            <Button asChild>
+              <Link href="/admin/participants/new">
+                <GraduationCap aria-hidden />
+                Add participant
+              </Link>
+            </Button>
+          )}
+          {managesUsers && (
+            <Button asChild variant="outline">
+              <Link href="/admin/users/new">
+                <UserPlus aria-hidden />
+                Invite user
+              </Link>
+            </Button>
+          )}
+        </div>
       </div>
+
+      {readsParticipants && (
+        <Suspense fallback={<TilesSkeleton />}>
+          <ParticipantFigures actor={actor} />
+        </Suspense>
+      )}
 
       {managesUsers && (
         <Suspense fallback={<FiguresSkeleton />}>
@@ -68,15 +86,15 @@ async function Dashboard() {
       )}
       {readsAudit && (
         <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-muted" />}>
-          <RecentActivity organisationId={actor.organisationId} linkUsers={managesUsers} />
+          <RecentActivity organisationId={actor.organisationId} linkUsers={managesUsers} linkParticipants={readsParticipants} />
         </Suspense>
       )}
-      {!managesUsers && !readsAudit && (
+      {!managesUsers && !readsAudit && !readsParticipants && (
         <Card>
           <CardHeader>
             <CardTitle><h2>Nothing to show yet</h2></CardTitle>
             <CardDescription>
-              Your role works with participants, programmes, results or certificates. Those areas are not available yet;
+              Your role works with programmes, results or certificates. Those areas are not available yet;
               their figures will appear here when they are.
             </CardDescription>
           </CardHeader>
@@ -87,6 +105,19 @@ async function Dashboard() {
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+async function ParticipantFigures({ actor }: { actor: Actor }) {
+  await connection(); // "recently" depends on the current time
+  const p = await getParticipantOverview(participantDeps, { userId: actor.userId, organisationId: actor.organisationId });
+  return (
+    <section aria-label="Participants at a glance" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatTile label="Participants" value={p.current} icon={GraduationCap} href="/admin/participants" hint={p.inactive ? `${p.active} active, ${p.inactive} inactive` : p.current ? "All active" : "None registered yet"} />
+      <StatTile label="Added recently" value={p.addedRecently} icon={CalendarPlus} hint={`In the last ${PARTICIPANT_OVERVIEW_DAYS} days`} />
+      <StatTile label="Without an email" value={p.withoutEmail} icon={MailX} href="/admin/participants?email=without" hint="Active and inactive participants" />
+      <StatTile label="Archived participants" value={p.archived} icon={Archive} href="/admin/participants?status=archived" hint="Kept, but not in the directory" />
+    </section>
+  );
+}
 
 async function UserFigures({ actor, readsAudit }: { actor: Actor; readsAudit: boolean }) {
   await connection(); // the figures depend on the current time
@@ -159,7 +190,7 @@ async function UserFigures({ actor, readsAudit }: { actor: Actor; readsAudit: bo
   );
 }
 
-async function RecentActivity({ organisationId, linkUsers }: { organisationId: string; linkUsers: boolean }) {
+async function RecentActivity({ organisationId, linkUsers, linkParticipants }: { organisationId: string; linkUsers: boolean; linkParticipants: boolean }) {
   const entries = await listRecentActivity(organisationId, 10);
   return (
     <Card className="[--card-spacing:--spacing(5)]">
@@ -177,9 +208,9 @@ async function RecentActivity({ organisationId, linkUsers }: { organisationId: s
                 <span className="wrap-anywhere">{describeActivity(entry, roleName)}</span>
                 <span className="flex items-center gap-3 text-xs text-muted-foreground">
                   <time dateTime={entry.at.toISOString()}>{formatDateTime(entry.at)}</time>
-                  {linkUsers && entry.subject && (
-                    <Link href={`/admin/users/${entry.subject.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
-                      View<span className="sr-only"> {entry.subject.name ?? entry.subject.email}</span>
+                  {entry.subject && (entry.subject.kind === "user" ? linkUsers : linkParticipants) && (
+                    <Link href={`/admin/${entry.subject.kind === "user" ? "users" : "participants"}/${entry.subject.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                      View<span className="sr-only"> {subjectName(entry.subject)}</span>
                     </Link>
                   )}
                 </span>
@@ -192,12 +223,18 @@ async function RecentActivity({ organisationId, linkUsers }: { organisationId: s
   );
 }
 
+function TilesSkeleton() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-hidden>
+      {[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-xl bg-muted" />)}
+    </div>
+  );
+}
+
 function FiguresSkeleton() {
   return (
     <div className="space-y-4" aria-hidden>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-xl bg-muted" />)}
-      </div>
+      <TilesSkeleton />
       <div className="h-80 animate-pulse rounded-xl bg-muted" />
     </div>
   );
