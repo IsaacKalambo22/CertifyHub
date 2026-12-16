@@ -12,7 +12,7 @@ export type PageRule = {
   /** Any administrative permission; others belong in the portal. */
   staffOnly?: true;
   /** The record the route's `[param]` names. It must exist in the actor's organisation. */
-  record?: "user" | "role" | "participant";
+  record?: "user" | "role" | "participant" | "programme";
 };
 
 export const PAGE_RULES: readonly PageRule[] = [
@@ -24,6 +24,10 @@ export const PAGE_RULES: readonly PageRule[] = [
   { route: "/admin/participants/new", permission: "participants.create" },
   { route: "/admin/participants/[id]", permission: "participants.read", record: "participant" },
   { route: "/admin/participants/[id]/edit", permission: "participants.update", record: "participant" },
+  { route: "/admin/programmes", permission: "programmes.read" },
+  { route: "/admin/programmes/new", permission: "programmes.create" },
+  { route: "/admin/programmes/[id]", permission: "programmes.read", record: "programme" },
+  { route: "/admin/programmes/[id]/edit", permission: "programmes.update", record: "programme" },
   { route: "/admin/users", permission: "users.manage" },
   { route: "/admin/users/new", permission: "users.manage" },
   { route: "/admin/users/[id]", permission: "users.manage", record: "user" },
