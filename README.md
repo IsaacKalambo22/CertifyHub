@@ -6,7 +6,7 @@ CertifyHub manages the credential lifecycle for externally delivered training: p
 
 > **Status:** Milestone 1 (engineering foundation) complete: docs, app shell, database, authentication and permission layer, PostgreSQL integration tests, CI, production Docker image, circular-import check.
 > Milestone 2 (identity and access) is implemented: registration, email verification, invitations, password recovery, sessions, and user and role administration.
-> Milestone 3 is in progress: participant management (M3.1) is implemented and under review. Programmes, enrolments, imports and portal linking follow.
+> Milestone 3 is in progress: participant management (M3.1) is implemented; programmes (M3.2) are implemented and under review. Enrolments, imports and portal linking follow.
 > Milestone 1.5 adds the public homepage (`/`): product presentation only; capabilities shown there are described as in development until their milestones ship.
 
 ## Documentation
