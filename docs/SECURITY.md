@@ -104,16 +104,19 @@ settings.manage    audit.read           reports.read
 
 ## 5. File handling
 
-- Uploads: `.csv` and `.xlsx` only. Check extension, MIME **and** magic bytes (XLSX = ZIP `PK\x03\x04`; CSV = valid UTF-8 text with no NUL bytes). Configurable size limit (default 10 MB) and row limit (default 5,000).
+- Uploads: `.csv` and `.xlsx` only. Check extension, MIME **and** magic bytes (XLSX = ZIP `PK\x03\x04`; CSV = valid UTF-8 text with no NUL bytes). Limits: 2 MB and 1,000 rows (approved for M3).
 - XLSX parsing: reject macro-enabled files, ignore formulas (read cached values only as raw strings, never as computed business values), guard against zip bombs (uncompressed size cap).
 - Stored under a random key (`imports/<org>/<uuid>`), never the user's filename. Original filename kept only as metadata, sanitised.
 - Buckets are private. Downloads go through an authorised route that issues a short-lived (≤ 5 min) signed URL.
 - **Formula injection:** every exported CSV/XLSX cell that starts with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'`.
-- Retention: raw import files deleted after a configurable period (default 180 days); batch metadata and row results kept.
+- Retention (approved for M3): uploaded files are not kept. The staged rows expire after 180 days; batch metadata and row results are kept.
 
 ## 6. Data protection
 
 - Collect the minimum: no national IDs by default.
+- **Participants' personal details** (gender, date of birth, nationality, address) are read from the database only for actors with `participants.update`, and are never in lists, search, the dashboard or general activity views. Auditors without that permission see that such a field changed, not its values.
+- **URLs:** a participant search is usually a name or email, so it travels in a POST and a 30-minute `HttpOnly` cookie scoped to `/admin/participants`, never in the URL. Pages are addressed by random ids, and titles don't contain names.
+- **Shared computers:** Next.js keeps visited pages in the document. Signing out therefore loads a new document, and the participant form starts empty each time its page is opened.
 - Audit logs store before/after diffs of business fields, never passwords, hashes or tokens.
 - Logs never contain raw tokens, passwords or full request bodies.
 - Verification events store a hashed IP (daily-rotated salt), not the raw IP.
