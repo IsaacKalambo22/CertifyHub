@@ -23,6 +23,8 @@ export const identityDeps: IdentityDeps = {
 
 export type * from "./application/ports";
 export type { ActorRef, IdentityDeps, RequestContext } from "./application/deps";
+export { authoriseActor } from "./application/authorise";
+export { repositoriesFor as identityRepositoriesFor } from "./infrastructure/identity-store";
 export { EmailInUseError } from "./application/errors";
 export { guardLastSuperAdmin, LastSuperAdminError } from "./application/guards";
 export { registerUser, PARTICIPANT_ROLE } from "./application/register-user";
