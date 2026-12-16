@@ -3,7 +3,21 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Archive, CalendarPlus, GraduationCap, MailQuestion, MailX, ShieldAlert, UserCheck, UserPlus, Users } from "lucide-react";
+import {
+  Archive,
+  BookOpen,
+  CalendarCheck,
+  CalendarPlus,
+  CirclePlay,
+  GraduationCap,
+  MailQuestion,
+  MailX,
+  Megaphone,
+  ShieldAlert,
+  UserCheck,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { describeActivity, subjectName } from "@/components/admin/activity-text";
 import { DailyColumns } from "@/components/admin/daily-columns";
 import { formatDateTime } from "@/components/admin/display";
@@ -16,13 +30,14 @@ import { isStaff, ROLES, type RoleKey } from "@/lib/permissions";
 import { countAuditEntries, listRecentActivity } from "@/modules/audit";
 import { getUserOverview, identityDeps, listRolesForAdmin } from "@/modules/identity/server";
 import { getParticipantOverview, PARTICIPANT_OVERVIEW_DAYS, participantDeps } from "@/modules/participants/server";
+import { getProgrammeOverview, programmeDeps } from "@/modules/programmes/server";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 /*
  * Each section shows figures only to people who hold the permission behind
  * them, and only figures that exist. Later modules add their own sections
- * (PRD §8: programmes, results, certificates, verification).
+ * (PRD §8: enrolments, results, certificates, verification).
  */
 export default function AdminDashboardPage() {
   return (
@@ -40,6 +55,7 @@ async function Dashboard() {
   const managesUsers = actor.permissions.has("users.manage");
   const readsAudit = actor.permissions.has("audit.read");
   const readsParticipants = actor.permissions.has("participants.read");
+  const readsProgrammes = actor.permissions.has("programmes.read");
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -62,6 +78,14 @@ async function Dashboard() {
               </Link>
             </Button>
           )}
+          {actor.permissions.has("programmes.create") && (
+            <Button asChild variant={actor.permissions.has("participants.create") ? "outline" : "default"}>
+              <Link href="/admin/programmes/new">
+                <BookOpen aria-hidden />
+                Add programme
+              </Link>
+            </Button>
+          )}
           {managesUsers && (
             <Button asChild variant="outline">
               <Link href="/admin/users/new">
@@ -79,6 +103,12 @@ async function Dashboard() {
         </Suspense>
       )}
 
+      {readsProgrammes && (
+        <Suspense fallback={<TilesSkeleton />}>
+          <ProgrammeFigures actor={actor} />
+        </Suspense>
+      )}
+
       {managesUsers && (
         <Suspense fallback={<FiguresSkeleton />}>
           <UserFigures actor={actor} readsAudit={readsAudit} />
@@ -86,15 +116,15 @@ async function Dashboard() {
       )}
       {readsAudit && (
         <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-muted" />}>
-          <RecentActivity organisationId={actor.organisationId} linkUsers={managesUsers} linkParticipants={readsParticipants} />
+          <RecentActivity organisationId={actor.organisationId} links={{ user: managesUsers, participant: readsParticipants, programme: readsProgrammes }} />
         </Suspense>
       )}
-      {!managesUsers && !readsAudit && !readsParticipants && (
+      {!managesUsers && !readsAudit && !readsParticipants && !readsProgrammes && (
         <Card>
           <CardHeader>
             <CardTitle><h2>Nothing to show yet</h2></CardTitle>
             <CardDescription>
-              Your role works with programmes, results or certificates. Those areas are not available yet;
+              Your role works with results or certificates. Those areas are not available yet;
               their figures will appear here when they are.
             </CardDescription>
           </CardHeader>
@@ -115,6 +145,25 @@ async function ParticipantFigures({ actor }: { actor: Actor }) {
       <StatTile label="Added recently" value={p.addedRecently} icon={CalendarPlus} hint={`In the last ${PARTICIPANT_OVERVIEW_DAYS} days`} />
       <StatTile label="Without an email" value={p.withoutEmail} icon={MailX} href="/admin/participants?email=without" hint="Active and inactive participants" />
       <StatTile label="Archived participants" value={p.archived} icon={Archive} href="/admin/participants?status=archived" hint="Kept, but not in the directory" />
+    </section>
+  );
+}
+
+async function ProgrammeFigures({ actor }: { actor: Actor }) {
+  await connection(); // "due to start" depends on today's date
+  const p = await getProgrammeOverview(programmeDeps, { userId: actor.userId, organisationId: actor.organisationId });
+  return (
+    <section aria-label="Programmes at a glance" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatTile label="Programmes" value={p.current} icon={BookOpen} href="/admin/programmes" hint={p.draft ? `${plural(p.draft, "draft", "drafts")}, archived not counted` : "Archived not counted"} />
+      <StatTile
+        label="Open for enrolment"
+        value={p.published}
+        icon={Megaphone}
+        href="/admin/programmes?status=published"
+        hint={p.dueToStart ? `${plural(p.dueToStart, "is", "are")} due to start` : "Published, not started"}
+      />
+      <StatTile label="In progress" value={p.inProgress} icon={CirclePlay} href="/admin/programmes?status=in_progress" hint="Training under way" />
+      <StatTile label="Completed" value={p.completed} icon={CalendarCheck} href="/admin/programmes?status=completed" hint="Not yet archived" />
     </section>
   );
 }
@@ -190,7 +239,9 @@ async function UserFigures({ actor, readsAudit }: { actor: Actor; readsAudit: bo
   );
 }
 
-async function RecentActivity({ organisationId, linkUsers, linkParticipants }: { organisationId: string; linkUsers: boolean; linkParticipants: boolean }) {
+const SUBJECT_PATHS = { user: "users", participant: "participants", programme: "programmes" } as const;
+
+async function RecentActivity({ organisationId, links }: { organisationId: string; links: Record<keyof typeof SUBJECT_PATHS, boolean> }) {
   const entries = await listRecentActivity(organisationId, 10);
   return (
     <Card className="[--card-spacing:--spacing(5)]">
@@ -208,8 +259,8 @@ async function RecentActivity({ organisationId, linkUsers, linkParticipants }: {
                 <span className="wrap-anywhere">{describeActivity(entry, roleName)}</span>
                 <span className="flex items-center gap-3 text-xs text-muted-foreground">
                   <time dateTime={entry.at.toISOString()}>{formatDateTime(entry.at)}</time>
-                  {entry.subject && (entry.subject.kind === "user" ? linkUsers : linkParticipants) && (
-                    <Link href={`/admin/${entry.subject.kind === "user" ? "users" : "participants"}/${entry.subject.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                  {entry.subject && links[entry.subject.kind] && (
+                    <Link href={`/admin/${SUBJECT_PATHS[entry.subject.kind]}/${entry.subject.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
                       View<span className="sr-only"> {subjectName(entry.subject)}</span>
                     </Link>
                   )}
