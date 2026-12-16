@@ -1,6 +1,6 @@
 # CertifyHub — Database Design
 
-Status: **Logical model** · 2026-12-10 · §3, §8 and, from §4, `Participant` and `NumberSequence` are implemented in `prisma/schema.prisma`; other sections arrive with their milestones.
+Status: **Logical model** · 2026-12-10 · §3, §8 and, from §4, `Participant`, `NumberSequence`, `Programme` and `ProgrammeGrading` are implemented in `prisma/schema.prisma`; other sections arrive with their milestones.
 
 PostgreSQL is the source of truth. Prisma 7 with the `pg` driver adapter. See [ADR-002](ADR/002-postgresql-prisma.md).
 
@@ -67,8 +67,8 @@ Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random by
 | Model            | Key fields                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------- |
 | Participant      | id, organisationId, participantNumber, firstName, middleName, lastName, email?, phone?, gender?, dateOfBirth? (DATE), nationality? (ISO code), address?, status, nameKey, lastNameKey, searchText (derived), createdById?, updatedById?. *Later:* userId? (M3.5), photoKey? (M5), publicProfileOptOut |
-| Programme        | id, organisationId, code, title, description, provider, startDate, endDate, registrationDeadline, completionDate, capacity?, deliveryMode, location?, selfEnrolmentEnabled, templateId?, certificateValidityMonths?, status |
-| ProgrammeGrading | programmeId (PK/FK), mode (`NUMERICAL`/`PASS_FAIL`), minimumScore?, maximumScore?, passingScore?, decimalPlaces, gradeBoundaries (JSONB)? |
+| Programme        | id, organisationId, code, title, description?, provider?, startDate?, endDate?, registrationDeadline? (inclusive), completionDate? (all DATE), capacity?, deliveryMode (`IN_PERSON`/`ONLINE`/`BLENDED`), location?, selfEnrolmentEnabled, certificateValidityMonths?, status, createdById?, updatedById?. *Later:* templateId? (M5) |
+| ProgrammeGrading | programmeId (PK/FK, cascade on delete), mode (`NUMERICAL`/`PASS_FAIL`), minimumScore?, maximumScore?, passingScore? (`Decimal(7,2)`), decimalPlaces (0–2), gradeBoundaries (JSONB)? (empty until M4) |
 | Enrolment        | id, organisationId, enrolmentNumber, participantId, programmeId, source (`SELF`/`ADMIN`/`IMPORT`), status, registeredAt, completedAt?, importBatchId? |
 | EnrolmentHistory | id, enrolmentId, previousStatus, newStatus, reason?, changedById, changedAt                                    |
 
@@ -80,7 +80,9 @@ Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random by
 - `Participant @@unique([organisationId, userId])` — one participant record per user per organisation (M3.5).
 - Check constraints on `participant`: number format `P-` + at least 6 digits, normalised phone, two-letter nationality, birth date from 1900, names not blank.
 - The organisation's foreign key is `RESTRICT`: an organisation with participants can't be deleted. Deleting a user sets `created_by_id`/`updated_by_id` to null.
-- `Programme @@unique([organisationId, code])`
+- `Programme @@unique([organisationId, code])`. Codes are stored upper-case (check constraint: letters, digits and hyphens, 2–20 characters), so the index ignores case.
+- `Programme @@unique([organisationId, id])` — the target for the enrolments' composite foreign key (M3.3).
+- Check constraints on `programme`: end date not before start date, registration deadline not after end date, capacity ≥ 1, validity 1–600 months, text not blank, and a completion date exactly when the status is `COMPLETED` or `ARCHIVED`. The organisation's foreign key is `RESTRICT`.
 - `Enrolment @@unique([organisationId, enrolmentNumber])`
 - **BR-004 (resolved):** a *partial* unique index, created in a raw SQL migration because Prisma can't express it:
 
@@ -91,7 +93,9 @@ Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random by
   ```
 
   A withdrawn or cancelled participant can re-enrol; the old row stays as history.
-- `ProgrammeGrading` check constraint: `NUMERICAL` ⇒ min < max and min ≤ passing ≤ max.
+- `ProgrammeGrading` check constraints (implemented): `PASS_FAIL` ⇒ no scores; scores present are ≥ 0, min < max and min ≤ passing ≤ max; 0–2 decimal places. A draft may leave scores empty; publishing (and editing once published) needs all three, which the application checks.
+
+**Programme codes (implemented, M3.2).** Creating a programme or changing a code takes a transaction-level advisory lock for the organisation's codes before checking that the code is free, so two people can't take one code at the same moment. **Lock order:** actor's user row → programme codes lock → programme row.
 
 **Participant numbers (implemented, M3.1).** `NumberSequence` has one row per organisation and kind. `P-000001` comes from a single `INSERT … ON CONFLICT DO UPDATE … RETURNING`, so the row is locked until the transaction ends and two registrations can't get the same value. The counter only goes up and never looks at existing participants: archiving (or even a missing row) can't free a number. A rolled-back registration was never given its number. Changes to names, birth dates, phones and emails take the same row lock before checking for duplicates, so two people registering the same person at once still get the warning. **Lock order:** actor's user row → `number_sequence` → participant row.
 
@@ -173,4 +177,5 @@ Append-only by convention: application code only inserts, through `recordAudit(t
 - `prisma migrate dev` locally; `prisma migrate deploy` in CI/production. Raw SQL (partial indexes, checks, grants) lives in migration files.
 - Seed (`prisma/seed.ts`): one organisation, all permissions, the seven system roles with their permission bundles, one `SUPER_ADMIN` from env vars (`SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`; skipped if unset). Idempotent: re-running changes nothing, and system-role bundles are reset to the catalogue. The three starter templates are added in M5.
 - **Rolling back M3.1** (`20261215180000_m3_1_participants`): the previous application version ignores the new tables, so roll the application back and leave the schema in place. Removing it (`DROP TABLE participant, number_sequence; DROP TYPE "ParticipantStatus", "Gender"; DROP EXTENSION pg_trgm;`) destroys every participant and is only sensible before any exist.
+- **Rolling back M3.2** (`20261216090000_m3_2_programmes`): as for M3.1, roll the application back and leave the schema. Removing it (`DROP TABLE programme_grading, programme; DROP TYPE "ProgrammeStatus", "DeliveryMode", "GradingMode";`) destroys every programme.
 - Production: migrations and seed run from the `migrate` Docker image target, never on app startup ([DEPLOYMENT.md](DEPLOYMENT.md)).
