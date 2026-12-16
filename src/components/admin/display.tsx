@@ -10,6 +10,8 @@ export const formatDateTime = (d: Date | null | undefined) => (d ? `${DATE_TIME.
 const STATUS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
   ACTIVE: { label: "Active", variant: "default" },
   INVITED: { label: "Invited", variant: "secondary" },
+  INACTIVE: { label: "Inactive", variant: "secondary" },
+  ARCHIVED: { label: "Archived", variant: "outline" },
   DISABLED: { label: "Disabled", variant: "destructive" },
 };
 
