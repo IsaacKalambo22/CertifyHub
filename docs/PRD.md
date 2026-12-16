@@ -112,7 +112,7 @@ A participant record exists independently of a login account.
 
 A programme is an externally delivered course, workshop, assessment or certification activity.
 
-Fields: code (unique per org), title, description, provider, start date, end date, registration deadline, completion date, capacity (empty: unlimited), delivery mode, location, grading configuration, certificate template, self-enrolment flag, status.
+Fields: code (unique per org), title, description, provider, start date, end date, registration deadline, completion date, capacity (empty: unlimited), delivery mode (in person, online or blended), location, grading configuration, certificate template, self-enrolment flag, status.
 
 Status: `DRAFT → PUBLISHED → IN_PROGRESS → COMPLETED → ARCHIVED`. A programme cannot be archived while an issuance batch is incomplete.
 
