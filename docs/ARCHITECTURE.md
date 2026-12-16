@@ -160,7 +160,7 @@ type RequestContext = { organisationId: string; ip: string | null };
 ```
 
 - `organisationId` comes from the server session / seeded organisation — never from the client. Use cases scope every read and write to it.
-- `ActorRef` deliberately carries no permissions: mutating use cases re-read the actor's status and permissions inside their transaction (`loadManager`), so a permission revoked a moment earlier can't be used. Server actions still call `requirePermission()` first as the outer check.
+- `ActorRef` deliberately carries no permissions: mutating use cases re-read the actor's status and permissions inside their transaction (`authoriseActor`), so a permission revoked a moment earlier can't be used. Server actions still call `requirePermission()` first as the outer check.
 - `ip` comes from the configured `CLIENT_IP_HEADER` and is used for per-IP rate limits and audit rows; when unknown it is `null` and per-IP limits are skipped.
 - Time comes from `deps.now()` so tests can control it. A request id is not yet propagated (`AuditLog.requestId` stays null).
 
@@ -170,11 +170,15 @@ Domain errors are typed (`DomainError` with a stable `code`). Actions map them t
 
 ### Audit
 
-*Implemented in Milestone 2* (`src/modules/audit`). `recordAudit(tx, { action, organisationId, actorId, entityType, entityId, metadata, ip })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Each action has a strict, allowlisted metadata schema (`src/modules/audit/domain/events.ts`); unknown keys are rejected, and secrets, tokens and password hashes have no field to go in. `listAuditEntries()` reads entries back, organisation-scoped (used for the per-user activity history in `/admin/users/[id]`).
+*Implemented in Milestone 2* (`src/modules/audit`). `recordAudit(tx, { action, organisationId, actorId, entityType, entityId, metadata, before?, after?, ip })` is called inside the same transaction as the change, so an audit row exists iff the change committed. Each action has a strict, allowlisted metadata schema (`src/modules/audit/domain/events.ts`); unknown keys are rejected, and secrets, tokens and password hashes have no field to go in. `listAuditEntries()` reads entries back, organisation-scoped (used for the per-user activity history in `/admin/users/[id]`).
 
 ### Admin dashboard
 
 `/admin/dashboard` shows a section only to people who hold the permission behind it, and only figures that exist. Milestone 2 provides users, invitations, roles, failed sign-ins and recent activity. Each later module adds its own PRD §8 figures when it ships: participants, programmes and enrolments (M3), results (M4), certificates (M5), verification (M6). A new audit action needs a sentence in `src/components/admin/activity-text.ts` (the type check enforces it).
+
+### Participants (M3.1)
+
+`src/modules/participants` follows the identity module: `server.ts` exports the use cases and wired dependencies, `index.ts` what client components may use. Its store builds the identity repositories on the same transaction, so the actor's permissions, the change and its audit entry are one unit. Server Actions are in `actions/`. Other modules refer to participants by id; whoever adds another way to create or edit them (imports, portal linking) goes through `createParticipant`/`updateParticipant` or takes `lockRegistry()` first.
 
 ### Configuration
 
