@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { LogOut, UserCog } from "lucide-react";
+import { UserCog } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { logoutAction } from "@/lib/auth/actions/session";
 import type { Actor } from "@/lib/auth/dal";
+import { SignOutButton } from "./sign-out-button";
 
 export function UserMenu({ actor }: { actor: Pick<Actor, "name" | "email"> }) {
   return (
@@ -17,12 +17,7 @@ export function UserMenu({ actor }: { actor: Pick<Actor, "name" | "email"> }) {
           Account
         </Link>
       </Button>
-      <form action={logoutAction}>
-        <Button type="submit" variant="ghost" size="sm">
-          <LogOut aria-hidden />
-          Sign out
-        </Button>
-      </form>
+      <SignOutButton />
     </div>
   );
 }
