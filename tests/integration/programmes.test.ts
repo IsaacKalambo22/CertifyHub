@@ -4,6 +4,7 @@ import { db } from "@/infrastructure/database/client";
 import { ForbiddenError } from "@/lib/errors";
 import type { RoleKey } from "@/lib/permissions";
 import { listRecentActivity } from "@/modules/audit";
+import { PROGRAMME_FIELDS } from "@/modules/programmes";
 import {
   changeProgrammeStatus,
   createProgramme,
@@ -46,8 +47,8 @@ const find = async (actor: Actor, id: string) => (await getProgramme(programmeDe
 /** Edits the programme as it stands, changing only `over`. */
 async function edit(actor: Actor, id: string, over: object, expectedUpdatedAt?: string) {
   const current = await find(actor, id);
-  const { id: _id, status: _s, completionDate: _c, createdAt: _a, updatedAt, ...form } = current;
-  return updateProgramme(programmeDeps, actor, { id, expectedUpdatedAt: expectedUpdatedAt ?? updatedAt.toISOString(), values: { ...form, ...over } }, ctx);
+  const form = Object.fromEntries(PROGRAMME_FIELDS.map((f) => [f, current[f]]));
+  return updateProgramme(programmeDeps, actor, { id, expectedUpdatedAt: expectedUpdatedAt ?? current.updatedAt.toISOString(), values: { ...form, ...over } }, ctx);
 }
 
 const step = (actor: Actor, id: string, action: string, deps: ProgrammeDeps = programmeDeps) => changeProgrammeStatus(deps, actor, { id, action }, ctx);
