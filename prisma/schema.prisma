@@ -1,7 +1,7 @@
 // CertifyHub schema. See docs/DATABASE.md for the full logical model.
 // Milestones 1-2 cover identity, access control, account tokens, rate limiting
-// and audit; later milestones add participants, programmes, results, imports
-// and certificates.
+// and audit; M3.1 adds participants. Later stages and milestones add
+// programmes, enrolments, imports, results and certificates.
 
 generator client {
   provider = "prisma-client"
@@ -33,6 +33,9 @@ model Organisation {
   userRoles   UserRole[]
   auditLogs   AuditLog[]
   invitations Invitation[]
+
+  participants    Participant[]
+  numberSequences NumberSequence[]
 
   @@map("organisation")
 }
@@ -72,6 +75,8 @@ model User {
   invitations             Invitation[]             @relation("InvitedUser")
   invitationsSent         Invitation[]             @relation("InvitedBy")
   auditLogs               AuditLog[]
+  participantsCreated     Participant[]            @relation("ParticipantCreatedBy")
+  participantsUpdated     Participant[]            @relation("ParticipantUpdatedBy")
 
   @@map("user")
 }
@@ -238,6 +243,82 @@ model UserRole {
   @@index([organisationId])
   @@index([roleId])
   @@map("user_role")
+}
+
+// ---------------------------------------------------------------------------
+// Participants (credential holders; separate from login accounts, ADR-008)
+// ---------------------------------------------------------------------------
+
+enum ParticipantStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum Gender {
+  FEMALE
+  MALE
+  OTHER
+}
+
+/// Never deleted: results and certificates will refer to these rows. Check
+/// constraints (lower-case email, formats) are in the M3.1 migration.
+model Participant {
+  id                String            @id @default(cuid(2))
+  organisationId    String            @map("organisation_id")
+  /// "P-000001": allocated from NumberSequence, never changed and never reused.
+  participantNumber String            @map("participant_number")
+  firstName         String            @map("first_name")
+  middleName        String?           @map("middle_name")
+  lastName          String            @map("last_name")
+  /// Always lower case (check constraint), so the unique constraint ignores case.
+  email             String?
+  /// Digits with an optional leading "+".
+  phone             String?
+  gender            Gender?
+  dateOfBirth       DateTime?         @map("date_of_birth") @db.Date
+  /// ISO 3166-1 alpha-2 country code.
+  nationality       String?
+  address           String?
+  status            ParticipantStatus @default(ACTIVE)
+  /// Derived by the application: normalised "first last", for duplicate warnings.
+  nameKey           String            @map("name_key")
+  /// Derived by the application: normalised last name, for duplicate warnings and sorting.
+  lastNameKey       String            @map("last_name_key")
+  /// Derived by the application: normalised names, email and number. No other personal data.
+  searchText        String            @map("search_text")
+  createdById       String?           @map("created_by_id")
+  updatedById       String?           @map("updated_by_id")
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  createdBy    User?        @relation("ParticipantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?        @relation("ParticipantUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  /// Target for composite foreign keys, so another table can't link a participant across organisations.
+  @@unique([organisationId, id])
+  @@unique([organisationId, participantNumber])
+  @@unique([organisationId, email])
+  @@index([organisationId, status, lastNameKey])
+  @@index([organisationId, lastNameKey])
+  @@index([organisationId, dateOfBirth])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([createdById])
+  @@index([updatedById])
+  @@map("participant")
+}
+
+/// The next number per organisation and kind (e.g. "participant"). Only ever increases.
+model NumberSequence {
+  organisationId String @map("organisation_id")
+  key            String
+  nextValue      Int    @default(1) @map("next_value")
+
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+
+  @@id([organisationId, key])
+  @@map("number_sequence")
 }
 
 // ---------------------------------------------------------------------------
