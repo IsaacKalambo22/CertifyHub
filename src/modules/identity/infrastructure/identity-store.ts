@@ -8,7 +8,8 @@ import { PrismaRoleRepository } from "./prisma-roles";
 import { PrismaEmailVerificationTokenRepository, PrismaPasswordResetTokenRepository } from "./prisma-tokens";
 import { PrismaUserRepository } from "./prisma-users";
 
-function repositoriesFor(tx: Prisma.TransactionClient): IdentityRepositories {
+/** Also used by other modules, to authorise the actor and write audit entries inside their own transaction. */
+export function repositoriesFor(tx: Prisma.TransactionClient): IdentityRepositories {
   return {
     users: new PrismaUserRepository(tx),
     emailVerificationTokens: new PrismaEmailVerificationTokenRepository(tx),
