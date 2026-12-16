@@ -30,6 +30,8 @@ describe("page rules", () => {
   it("match literal segments before parameters", () => {
     expect(matchPageRule("/admin/users/new")?.rule.route).toBe("/admin/users/new");
     expect(matchPageRule("/admin/users/abc")).toMatchObject({ rule: { route: "/admin/users/[id]" }, recordId: "abc", validRecordId: true });
+    expect(matchPageRule("/admin/participants/new")?.recordId).toBeNull();
+    expect(matchPageRule("/admin/participants/abc/edit")).toMatchObject({ rule: { permission: "participants.update" }, recordId: "abc" });
     expect(matchPageRule("/admin/nope")).toBeNull();
   });
 
