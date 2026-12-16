@@ -1,4 +1,4 @@
-import type { AuditAction, RecentActivity } from "@/modules/audit";
+import type { ActivitySubject, AuditAction, RecentActivity } from "@/modules/audit";
 
 type Names = { actor: string; subject: string; self: boolean; role: string };
 
@@ -21,20 +21,33 @@ const SENTENCES: Record<AuditAction, (n: Names) => string> = {
   "invitation.revoked": (n) => `${n.actor} revoked the invitation of ${n.subject}`,
   "invitation.accepted": (n) => `${n.subject} accepted their invitation`,
   "email.delivery_failed": (n) => `An email to ${n.subject} could not be sent`,
+  "participant.created": (n) => `${n.actor} added ${n.subject}`,
+  "participant.updated": (n) => `${n.actor} edited ${n.subject}`,
+  "participant.status_changed": (n) => `${n.actor} changed the status of ${n.subject}`,
+  "participant.duplicate_overridden": (n) => `${n.actor} saved ${n.subject} despite a possible duplicate`,
 };
 
 const STATUS_VERB: Record<string, string> = { DISABLED: "disabled", ACTIVE: "re-enabled", INVITED: "restored" };
 
+const PARTICIPANT_STATUS_VERB: Record<string, string> = { ACTIVE: "activated", INACTIVE: "deactivated", ARCHIVED: "archived" };
+
+/** How an entry's subject is named in activity text and links. */
+export function subjectName(subject: ActivitySubject | null): string {
+  if (!subject) return "a removed user";
+  return subject.kind === "participant" ? `participant ${subject.participantNumber}` : subject.name || subject.email;
+}
+
 export function describeActivity(entry: Omit<RecentActivity, "at" | "id">, roleName: (key: string) => string): string {
-  const display = (p: { name: string | null; email: string } | null, fallback: string) => p?.name || p?.email || fallback;
   const names: Names = {
-    actor: display(entry.actor, "The system"),
-    subject: display(entry.subject, "a removed user"),
+    actor: entry.actor?.name || entry.actor?.email || "The system",
+    subject: subjectName(entry.subject),
     self: !entry.actor || entry.actor.id === entry.subject?.id,
     role: roleName(String(entry.metadata.roleKey ?? "")),
   };
   const verb = entry.action === "user.status_changed" && STATUS_VERB[String(entry.metadata.to)];
   if (verb) return `${names.actor} ${verb} the account of ${names.subject}`;
+  const participantVerb = entry.action === "participant.status_changed" && PARTICIPANT_STATUS_VERB[String(entry.metadata.to)];
+  if (participantVerb) return `${names.actor} ${participantVerb} ${names.subject}`;
   const sentence = (SENTENCES as Record<string, ((n: Names) => string) | undefined>)[entry.action];
   const text = sentence ? sentence(names) : entry.action;
   return text.charAt(0).toUpperCase() + text.slice(1);
