@@ -1,6 +1,7 @@
 import "server-only";
 import { identityStore } from "@/modules/identity/server";
 import { participantDeps } from "@/modules/participants/server";
+import { programmeDeps } from "@/modules/programmes/server";
 import { hasPermissions, isStaff } from "@/lib/permissions";
 import { resolveActor } from "./actor";
 import { matchPageRule, type PageRule } from "./page-rules";
@@ -48,5 +49,7 @@ async function recordExists(kind: NonNullable<PageRule["record"]>, id: string, o
       return (await roles.findByKey(id)) !== null;
     case "participant":
       return (await participantDeps.store.repositories.participants.find(organisationId, id)) !== null;
+    case "programme":
+      return (await programmeDeps.store.repositories.programmes.find(organisationId, id)) !== null;
   }
 }
