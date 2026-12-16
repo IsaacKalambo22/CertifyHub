@@ -2,7 +2,9 @@ import "server-only";
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import type {} from "next-auth/jwt";
+import { env } from "@/config/env";
 import { rateLimiter } from "@/infrastructure/rate-limit";
+import { findOrganisationIdBySlug } from "@/lib/auth/actor";
 import { getClientIpFrom } from "@/lib/http/request-context";
 import { signInWithPassword } from "@/modules/identity/application/authenticate";
 
@@ -48,7 +50,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Credentials({
       credentials: { email: {}, password: {} },
       authorize: async (credentials, request) => {
-        const result = await signInWithPassword(credentials, { ip: getClientIpFrom(request.headers) }, rateLimiter);
+        const organisationId = await findOrganisationIdBySlug(env.ORGANISATION_SLUG);
+        if (!organisationId) throw new Error("Organisation missing: run the seed");
+        const result = await signInWithPassword(credentials, { organisationId, ip: getClientIpFrom(request.headers) }, rateLimiter);
         if (result.status === "rate_limited") throw new TooManySignInAttempts();
         if (result.status !== "ok") return null;
         const { user } = result;
