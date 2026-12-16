@@ -3,12 +3,12 @@ import { newPasswordSchema, PASSWORD_MAX } from "./credentials";
 
 export const NAME_MAX = 100;
 
-/** A first or last name: trimmed, 1–100 characters, no control characters. */
-export const personNameSchema = (label: string) =>
+/** A first or last name: trimmed, 1–100 characters, no control characters. `required` is the message when it's missing. */
+export const personNameSchema = (label: string, required = `Enter your ${label}`) =>
   z
-    .string({ error: `Enter your ${label}` })
+    .string({ error: required })
     .trim()
-    .min(1, `Enter your ${label}`)
+    .min(1, required)
     .max(NAME_MAX, `Use at most ${NAME_MAX} characters`)
     .refine((v) => !/[\p{Cc}\p{Cf}]/u.test(v), "Remove unsupported characters");
 
