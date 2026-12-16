@@ -3,7 +3,7 @@ import { describeActivity } from "@/components/admin/activity-text";
 import { axisStep } from "@/components/admin/daily-columns";
 
 const ann = { id: "a", name: "Ann Admin", email: "ann@x.test" };
-const bob = { id: "b", name: "Bob User", email: "bob@x.test" };
+const bob = { kind: "user" as const, id: "b", name: "Bob User", email: "bob@x.test" };
 const text = (action: string, metadata: Record<string, unknown> = {}, over: object = {}) =>
   describeActivity({ action, metadata, actor: ann, subject: bob, entityType: "User", entityId: "b", ...over }, (key) => ({ REGISTRAR: "Registrar" })[key] ?? key);
 
@@ -13,6 +13,12 @@ describe("describeActivity", () => {
     expect(text("user.role_assigned", { roleKey: "REGISTRAR" }, { actor: bob })).toBe("Bob User received the Registrar role");
     expect(text("user.status_changed", { from: "ACTIVE", to: "DISABLED" })).toBe("Ann Admin disabled the account of Bob User");
     expect(text("invitation.created")).toBe("Ann Admin invited Bob User");
+  });
+
+  it("identifies participants by number only", () => {
+    const subject = { kind: "participant" as const, id: "p", participantNumber: "P-000007" };
+    expect(text("participant.created", { participantNumber: "P-000007" }, { subject })).toBe("Ann Admin added participant P-000007");
+    expect(text("participant.status_changed", { from: "ACTIVE", to: "ARCHIVED" }, { subject })).toBe("Ann Admin archived participant P-000007");
   });
 
   it("copes with removed people and unknown actions", () => {
