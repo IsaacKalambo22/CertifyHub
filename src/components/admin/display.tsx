@@ -13,6 +13,10 @@ const STATUS: Record<string, { label: string; variant: "default" | "secondary" |
   INACTIVE: { label: "Inactive", variant: "secondary" },
   ARCHIVED: { label: "Archived", variant: "outline" },
   DISABLED: { label: "Disabled", variant: "destructive" },
+  DRAFT: { label: "Draft", variant: "outline" },
+  PUBLISHED: { label: "Published", variant: "default" },
+  IN_PROGRESS: { label: "In progress", variant: "secondary" },
+  COMPLETED: { label: "Completed", variant: "secondary" },
 };
 
 export function StatusBadge({ status }: { status: string }) {
