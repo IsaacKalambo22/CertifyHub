@@ -11,6 +11,8 @@ export {
   changePasswordSchema,
   forgotPasswordSchema,
   profileSchema,
+  emailSchema,
+  personNameSchema,
   PASSWORD_RESET_TTL_MINUTES,
   EMAIL_CODE_TTL_MINUTES,
   PENDING_VERIFICATION_TTL_MINUTES,
