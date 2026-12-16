@@ -1,6 +1,6 @@
 # CertifyHub — Database Design
 
-Status: **Logical model** · 2026-12-10 · §3 and §8 are implemented in `prisma/schema.prisma` (migrations `20261210140400_init_identity` and `20261214090000_m2_identity_access`); other sections arrive with their milestones.
+Status: **Logical model** · 2026-12-10 · §3, §8 and, from §4, `Participant` and `NumberSequence` are implemented in `prisma/schema.prisma`; other sections arrive with their milestones.
 
 PostgreSQL is the source of truth. Prisma 7 with the `pg` driver adapter. See [ADR-002](ADR/002-postgresql-prisma.md).
 
@@ -66,8 +66,8 @@ Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random by
 
 | Model            | Key fields                                                                                                    |
 | ---------------- | ------------------------------------------------------------------------------------------------------------- |
-| Participant      | id, organisationId, participantNumber, firstName, middleName, lastName, email?, phone?, gender?, dateOfBirth?, nationality?, address?, photoKey?, userId? (unique), status, publicProfileOptOut |
-| Programme        | id, organisationId, code, title, description, provider, startDate, endDate, registrationDeadline, completionDate, selfEnrolmentEnabled, templateId?, certificateValidityMonths?, status |
+| Participant      | id, organisationId, participantNumber, firstName, middleName, lastName, email?, phone?, gender?, dateOfBirth? (DATE), nationality? (ISO code), address?, status, nameKey, lastNameKey, searchText (derived), createdById?, updatedById?. *Later:* userId? (M3.5), photoKey? (M5), publicProfileOptOut |
+| Programme        | id, organisationId, code, title, description, provider, startDate, endDate, registrationDeadline, completionDate, capacity?, deliveryMode, location?, selfEnrolmentEnabled, templateId?, certificateValidityMonths?, status |
 | ProgrammeGrading | programmeId (PK/FK), mode (`NUMERICAL`/`PASS_FAIL`), minimumScore?, maximumScore?, passingScore?, decimalPlaces, gradeBoundaries (JSONB)? |
 | Enrolment        | id, organisationId, enrolmentNumber, participantId, programmeId, source (`SELF`/`ADMIN`/`IMPORT`), status, registeredAt, completedAt?, importBatchId? |
 | EnrolmentHistory | id, enrolmentId, previousStatus, newStatus, reason?, changedById, changedAt                                    |
@@ -75,8 +75,11 @@ Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random by
 **Constraints**
 
 - `Participant @@unique([organisationId, participantNumber])`
-- `Participant @@unique([organisationId, email])` — Postgres treats NULLs as distinct, so multiple participants without email are allowed.
-- `Participant.userId @unique` — one participant record per user per org (revisit for multi-org in M8).
+- `Participant @@unique([organisationId, email])` — Postgres treats NULLs as distinct, so multiple participants without email are allowed. A check constraint keeps `email` lower-case, which makes the constraint case-insensitive.
+- `Participant @@unique([organisationId, id])` — the target for composite foreign keys (`(organisation_id, participant_id)`), so a table can't link a participant of another organisation.
+- `Participant @@unique([organisationId, userId])` — one participant record per user per organisation (M3.5).
+- Check constraints on `participant`: number format `P-` + at least 6 digits, normalised phone, two-letter nationality, birth date from 1900, names not blank.
+- The organisation's foreign key is `RESTRICT`: an organisation with participants can't be deleted. Deleting a user sets `created_by_id`/`updated_by_id` to null.
 - `Programme @@unique([organisationId, code])`
 - `Enrolment @@unique([organisationId, enrolmentNumber])`
 - **BR-004 (resolved):** a *partial* unique index, created in a raw SQL migration because Prisma can't express it:
@@ -89,6 +92,8 @@ Tokens (reset, invitation, claim) are stored **hashed** (SHA-256 of 32 random by
 
   A withdrawn or cancelled participant can re-enrol; the old row stays as history.
 - `ProgrammeGrading` check constraint: `NUMERICAL` ⇒ min < max and min ≤ passing ≤ max.
+
+**Participant numbers (implemented, M3.1).** `NumberSequence` has one row per organisation and kind. `P-000001` comes from a single `INSERT … ON CONFLICT DO UPDATE … RETURNING`, so the row is locked until the transaction ends and two registrations can't get the same value. The counter only goes up and never looks at existing participants: archiving (or even a missing row) can't free a number. A rolled-back registration was never given its number. Changes to names, birth dates, phones and emails take the same row lock before checking for duplicates, so two people registering the same person at once still get the warning. **Lock order:** actor's user row → `number_sequence` → participant row.
 
 ## 5. Results
 
@@ -153,11 +158,13 @@ The separate `ResultBatch`/`ResultImportRow` from the blueprint are folded into 
 | -------- | -------------------------------------------------------------------------------------------------- |
 | AuditLog | id, organisationId, actorId?, action (e.g. `participant.updated`), entityType, entityId, before (JSONB)?, after (JSONB)?, metadata (JSONB), requestId, ip?, at |
 
+`before`/`after` may hold personal data. Only actions listed in `AUDIT_CHANGE_SCHEMAS` fill them (participant edits; the reason for overriding a duplicate warning), only `listEntityHistory()` reads them, and its callers remove what the reader may not see. General activity views read `metadata`, which holds identifiers and field names only.
+
 Append-only by convention: application code only inserts, through `recordAudit(tx, event)` in the same transaction as the change. Each action has a strict metadata schema (`src/modules/audit/domain/events.ts`); unknown keys are rejected, and passwords, tokens, token hashes and secrets have no field to go in. Revoking `UPDATE`/`DELETE` on `audit_log` from the production application role is *planned (M7) and not yet in a migration*. `requestId` is nullable. Indexed on `(organisationId, at)`, `(entityType, entityId)`, `(actorId, at)`.
 
 ## 9. Indexing notes
 
-- Search on participants: trigram index (`pg_trgm`) on `lower(first_name || ' ' || last_name)`, plus btree on email and participant number.
+- Search on participants: trigram index (`pg_trgm`) on `participant.search_text`, which the application fills with the normalised names, email and number, and no other personal data.
 - Foreign keys always indexed.
 - Dashboard counts use filtered `count(*)` on indexed status columns; add materialised summaries only when measured.
 
@@ -165,4 +172,5 @@ Append-only by convention: application code only inserts, through `recordAudit(t
 
 - `prisma migrate dev` locally; `prisma migrate deploy` in CI/production. Raw SQL (partial indexes, checks, grants) lives in migration files.
 - Seed (`prisma/seed.ts`): one organisation, all permissions, the seven system roles with their permission bundles, one `SUPER_ADMIN` from env vars (`SEED_ADMIN_EMAIL`/`SEED_ADMIN_PASSWORD`; skipped if unset). Idempotent: re-running changes nothing, and system-role bundles are reset to the catalogue. The three starter templates are added in M5.
+- **Rolling back M3.1** (`20261215180000_m3_1_participants`): the previous application version ignores the new tables, so roll the application back and leave the schema in place. Removing it (`DROP TABLE participant, number_sequence; DROP TYPE "ParticipantStatus", "Gender"; DROP EXTENSION pg_trgm;`) destroys every participant and is only sensible before any exist.
 - Production: migrations and seed run from the `migrate` Docker image target, never on app startup ([DEPLOYMENT.md](DEPLOYMENT.md)).
