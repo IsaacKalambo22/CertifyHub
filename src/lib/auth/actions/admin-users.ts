@@ -2,8 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requirePermission } from "@/lib/auth/dal";
-import { DomainError } from "@/lib/errors";
 import { getClientIp } from "@/lib/http/request-context";
 import type { RoleChangeRejection } from "@/modules/identity";
 import {
@@ -14,10 +12,8 @@ import {
   revokeInvitation,
   setUserStatus,
 } from "@/modules/identity/server";
+import { formText as text, guarded, type AdminActionState } from "./guarded";
 import { tooManyAttempts } from "./messages";
-
-/** Result shape shared by the admin forms. */
-export type AdminActionState = { ok?: string; error?: string; fieldErrors?: Record<string, string[] | undefined> };
 
 /** The invite form also gets its values back, so a rejected form doesn't have to be retyped. */
 export type InviteFormState = AdminActionState & {
@@ -32,22 +28,6 @@ const REJECTIONS: Record<RoleChangeRejection, string> = {
   ROLE_EXCEEDS_ACTOR_PERMISSIONS: "You can only grant roles whose permissions you hold yourself.",
 };
 
-const text = (formData: FormData, key: string) => {
-  const value = formData.get(key);
-  return typeof value === "string" ? value : "";
-};
-
-/** Runs an admin action: permission first, domain errors become messages (never stack traces). */
-async function guarded(work: (actor: { userId: string; organisationId: string }) => Promise<AdminActionState>): Promise<AdminActionState> {
-  try {
-    const actor = await requirePermission("users.manage");
-    return await work({ userId: actor.userId, organisationId: actor.organisationId });
-  } catch (error) {
-    if (error instanceof DomainError) return { error: error.message };
-    throw error;
-  }
-}
-
 const userPath = (id: string) => `/admin/users/${encodeURIComponent(id)}`;
 
 export async function inviteUserAction(_prev: InviteFormState, formData: FormData): Promise<InviteFormState> {
@@ -58,7 +38,7 @@ export async function inviteUserAction(_prev: InviteFormState, formData: FormDat
     roleKeys: formData.getAll("roleKeys").filter((v): v is string => typeof v === "string"),
   };
   let target: string | null = null;
-  const state = await guarded(async (actor) => {
+  const state = await guarded<AdminActionState>("users.manage", async (actor) => {
     const result = await inviteUser(
       identityDeps,
       actor,
@@ -90,7 +70,7 @@ export async function inviteUserAction(_prev: InviteFormState, formData: FormDat
 
 export async function resendInvitationAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
   const userId = text(formData, "userId");
-  return guarded(async (actor) => {
+  return guarded<AdminActionState>("users.manage", async (actor) => {
     const result = await resendInvitation(identityDeps, actor, userId, { organisationId: actor.organisationId, ip: await getClientIp() });
     revalidatePath(userPath(userId));
     switch (result.status) {
@@ -110,7 +90,7 @@ export async function resendInvitationAction(_prev: AdminActionState, formData: 
 
 export async function revokeInvitationAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
   const userId = text(formData, "userId");
-  return guarded(async (actor) => {
+  return guarded<AdminActionState>("users.manage", async (actor) => {
     const result = await revokeInvitation(identityDeps, actor, text(formData, "invitationId"), { organisationId: actor.organisationId, ip: await getClientIp() });
     revalidatePath(userPath(userId));
     switch (result.status) {
@@ -127,7 +107,7 @@ export async function revokeInvitationAction(_prev: AdminActionState, formData: 
 export async function changeRoleAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
   const userId = text(formData, "userId");
   const grant = text(formData, "grant") === "1";
-  return guarded(async (actor) => {
+  return guarded<AdminActionState>("users.manage", async (actor) => {
     const result = await changeUserRole(identityDeps, actor, { userId, roleKey: text(formData, "roleKey"), grant }, { ip: await getClientIp() });
     revalidatePath(userPath(userId));
     revalidatePath("/admin/roles", "layout");
@@ -151,7 +131,7 @@ export async function changeRoleAction(_prev: AdminActionState, formData: FormDa
 export async function setStatusAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
   const userId = text(formData, "userId");
   const status = text(formData, "status") === "ACTIVE" ? "ACTIVE" : "DISABLED";
-  return guarded(async (actor) => {
+  return guarded<AdminActionState>("users.manage", async (actor) => {
     const result = await setUserStatus(identityDeps, actor, { userId, status }, { ip: await getClientIp() });
     revalidatePath(userPath(userId));
     revalidatePath("/admin/users");
