@@ -36,6 +36,28 @@ const participantField = z.enum([
 ]);
 const duplicateRule = z.enum(["NAME_AND_DATE_OF_BIRTH", "LAST_NAME_AND_PHONE"]);
 
+const programmeCode = z.string().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/);
+const programmeStatus = z.enum(["DRAFT", "PUBLISHED", "IN_PROGRESS", "COMPLETED", "ARCHIVED"]);
+const programmeField = z.enum([
+  "code",
+  "title",
+  "description",
+  "provider",
+  "startDate",
+  "endDate",
+  "registrationDeadline",
+  "capacity",
+  "deliveryMode",
+  "location",
+  "selfEnrolmentEnabled",
+  "certificateValidityMonths",
+  "gradingMode",
+  "minimumScore",
+  "maximumScore",
+  "passingScore",
+  "decimalPlaces",
+]);
+
 export const AUDIT_METADATA_SCHEMAS = {
   "user.registered": z.strictObject({}),
   "user.signed_in": z.strictObject({}),
@@ -62,6 +84,11 @@ export const AUDIT_METADATA_SCHEMAS = {
   "participant.duplicate_overridden": z.strictObject({
     matches: z.array(z.strictObject({ participantId: id, rules: z.array(duplicateRule).min(1) })).min(1),
   }),
+  "programme.created": z.strictObject({ code: programmeCode }),
+  "programme.updated": z.strictObject({ fields: z.array(programmeField).min(1) }),
+  "programme.status_changed": z.strictObject({ from: programmeStatus, to: programmeStatus }),
+  // The programme row is gone; its code keeps the entry readable.
+  "programme.deleted": z.strictObject({ code: programmeCode }),
 } as const;
 
 /** The fields of a participant, as they were or became. Dates are YYYY-MM-DD. */
@@ -77,6 +104,27 @@ const participantValues = z.strictObject({
   address: z.string().nullable(),
 }).partial();
 
+/** The details of a programme, as they were or became. No personal data, but kept out of metadata like other values. */
+const programmeValues = z.strictObject({
+  code: programmeCode,
+  title: z.string(),
+  description: z.string().nullable(),
+  provider: z.string().nullable(),
+  startDate: z.iso.date().nullable(),
+  endDate: z.iso.date().nullable(),
+  registrationDeadline: z.iso.date().nullable(),
+  capacity: z.number().int().nullable(),
+  deliveryMode: z.enum(["IN_PERSON", "ONLINE", "BLENDED"]),
+  location: z.string().nullable(),
+  selfEnrolmentEnabled: z.boolean(),
+  certificateValidityMonths: z.number().int().nullable(),
+  gradingMode: z.enum(["NUMERICAL", "PASS_FAIL"]),
+  minimumScore: z.number().nullable(),
+  maximumScore: z.number().nullable(),
+  passingScore: z.number().nullable(),
+  decimalPlaces: z.number().int(),
+}).partial();
+
 /**
  * Strict schemas for the `before` and `after` columns, for the actions that
  * use them. They may hold personal data: only listEntityHistory() reads them,
@@ -85,20 +133,24 @@ const participantValues = z.strictObject({
 export const AUDIT_CHANGE_SCHEMAS = {
   "participant.updated": { before: participantValues, after: participantValues },
   "participant.duplicate_overridden": { before: null, after: z.strictObject({ reason: z.string().min(1).max(500) }) },
+  "programme.updated": { before: programmeValues, after: programmeValues },
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_METADATA_SCHEMAS;
 export type AuditMetadata<A extends AuditAction> = z.input<(typeof AUDIT_METADATA_SCHEMAS)[A]>;
 
-export const AUDIT_ENTITY_TYPES = ["User", "Invitation", "Organisation", "Participant"] as const;
+export const AUDIT_ENTITY_TYPES = ["User", "Invitation", "Organisation", "Participant", "Programme"] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
 type ParticipantValues = z.input<typeof participantValues>;
+type ProgrammeValues = z.input<typeof programmeValues>;
 type ChangesFor<A extends AuditAction> = A extends "participant.updated"
   ? { before: ParticipantValues; after: ParticipantValues }
-  : A extends "participant.duplicate_overridden"
-    ? { before?: undefined; after: { reason: string } }
-    : { before?: undefined; after?: undefined };
+  : A extends "programme.updated"
+    ? { before: ProgrammeValues; after: ProgrammeValues }
+    : A extends "participant.duplicate_overridden"
+      ? { before?: undefined; after: { reason: string } }
+      : { before?: undefined; after?: undefined };
 
 type EventFor<A extends AuditAction> = ChangesFor<A> & {
   action: A;
