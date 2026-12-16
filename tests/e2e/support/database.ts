@@ -81,6 +81,7 @@ export async function removeE2eData(): Promise<void> {
       `DELETE FROM audit_log WHERE actor_id IN (${users}) OR entity_id IN (${users})
          OR entity_id IN (SELECT id FROM invitation WHERE user_id IN (${users}))`,
     );
+    await db.query(`DELETE FROM participant WHERE created_by_id IN (${users})`);
     await db.query(`DELETE FROM "user" WHERE id IN (${users})`);
     await db.query("DELETE FROM rate_limit_bucket");
     await db.query("COMMIT");
