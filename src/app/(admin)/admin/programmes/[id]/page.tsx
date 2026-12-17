@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CheckCircle2, Pencil, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Pencil, TriangleAlert, UserPlus } from "lucide-react";
 import { ActionForm, type Confirmation } from "@/components/admin/action-form";
 import { formatDateTime, StatusBadge } from "@/components/admin/display";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,6 +21,7 @@ import {
 } from "@/modules/programmes";
 import { changeProgrammeStatusAction, deleteProgrammeAction } from "@/modules/programmes/actions/programmes";
 import { getProgramme, getProgrammeHistory, programmeDeps, type Programme, type ProgrammeHistoryEntry } from "@/modules/programmes/server";
+import { enrolmentDeps, getProgrammeEnrolmentSummary } from "@/modules/enrolments/server";
 import { ACTION_LABELS, dateRange, DELIVERY_LABELS, FIELD_LABELS, formatDay, formatScore, GRADING_LABELS, STATUS_HELP } from "../programme-text";
 
 export const metadata: Metadata = { title: "Programme" };
@@ -140,6 +141,12 @@ async function ProgrammeDetail({ params, searchParams }: { params: Params; searc
         </CardContent>
       </Card>
 
+      {actor.permissions.has("enrolments.read") && (
+        <Suspense fallback={<div className="h-32 animate-pulse rounded-xl bg-muted" />}>
+          <Enrolments actor={ref} id={p.id} canManage={actor.permissions.has("enrolments.manage")} />
+        </Suspense>
+      )}
+
       {(mayTakeNext || mayDelete) && (
         <Card>
           <CardHeader>
@@ -180,13 +187,53 @@ async function ProgrammeDetail({ params, searchParams }: { params: Params; searc
   );
 }
 
+async function Enrolments({ actor, id, canManage }: { actor: Ref; id: string; canManage: boolean }) {
+  const summary = await getProgrammeEnrolmentSummary(enrolmentDeps, actor, id);
+  if (!summary) return null;
+  const { counts, active, capacity, open } = summary;
+  const left = capacity === null ? null : Math.max(0, capacity - active);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle><h2>Enrolments</h2></CardTitle>
+        <CardDescription>
+          {capacity === null ? `${active} enrolled, no limit` : `${active} of ${capacity} places taken, ${left} left`}
+          {counts.REGISTERED > 0 && ` · ${counts.REGISTERED} awaiting confirmation`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center gap-3">
+        <Button asChild variant="outline">
+          <Link href={`/admin/programmes/${id}/enrolments`}>View enrolments</Link>
+        </Button>
+        {canManage && open && (
+          <Button asChild>
+            <Link href={`/admin/programmes/${id}/enrol`}>
+              <UserPlus aria-hidden />
+              Enrol participants
+            </Link>
+          </Button>
+        )}
+        {canManage && !open && (
+          <span className="text-sm text-muted-foreground">
+            {left === 0 ? "The programme is full. Raise its capacity to enrol more." : "Only published and in-progress programmes take enrolments."}
+          </span>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 const CONFIRM: Record<ProgrammeAction, (p: Programme) => Confirmation> = {
   publish: (p) => ({
     title: `Publish ${p.code}?`,
     description: "It opens for enrolment, and its code can no longer change. A published programme can’t go back to draft.",
     action: "Publish programme",
   }),
-  start: (p) => ({ title: `Start ${p.code}?`, description: "Mark the training as under way. This can’t be undone.", action: "Start programme" }),
+  start: (p) => ({
+    title: `Start ${p.code}?`,
+    description: "Mark the training as under way. Every enrolled participant starts with it. This can’t be undone.",
+    action: "Start programme",
+  }),
   complete: (p) => ({
     title: `Complete ${p.code}?`,
     description: "Today becomes the completion date and the programme becomes read-only. This can’t be undone.",
