@@ -182,7 +182,15 @@ Domain errors are typed (`DomainError` with a stable `code`). Actions map them t
 
 ### Programmes (M3.2)
 
-`src/modules/programmes` has the same shape as participants: domain rules in `domain/programme.ts` (fields, lifecycle steps and their permissions, edit and delete rules, `gradingGaps`), use cases in `application/` and Server Actions in `actions/`. Each status change is one named step (`publish`, `start`, `complete`, `archive`) with its own permission; `publish` needs `programmes.publish`, the rest `programmes.update`. Enrolments (M3.3) will reference programmes through `(organisationId, id)`, and whoever adds rules that depend on a programme's status uses `PROGRAMME_ACTIONS` and `isEditable` rather than repeating them.
+`src/modules/programmes` has the same shape as participants: domain rules in `domain/programme.ts` (fields, lifecycle steps and their permissions, edit and delete rules, `gradingGaps`), use cases in `application/` and Server Actions in `actions/`. Each status change is one named step (`publish`, `start`, `complete`, `archive`) with its own permission; `publish` needs `programmes.publish`, the rest `programmes.update`. Enrolments reference programmes through `(organisationId, id)`, and whoever adds rules that depend on a programme's status uses `PROGRAMME_ACTIONS` and `isEditable` rather than repeating them.
+
+### Enrolments (M3.3)
+
+`src/modules/enrolments` has the same shape. `domain/enrolment.ts` holds the lifecycle (`ENROLMENT_ACTIONS`: where each action may start, which programme statuses allow it, whether it needs a reason), which programmes take enrolments, and the starting status. `enrolParticipants` creates staff enrolments, single or bulk; imports (M3.4) apply the same checks through the same repository and locks, and self-enrolment (M3.5) will too. One exception lives in the programmes module: starting a programme moves its `ENROLLED` enrolments to `IN_PROGRESS` in its own transaction (`startEnrolments`), because the programme row lock already serialises it. The enrol picker searches participants through a Server Action, so the search term never appears in a URL.
+
+### Imports (M3.4)
+
+`src/modules/imports` is the shared engine of [ADR-007](ADR/007-shared-import-engine.md). Each import type is an `ImportDefinition` (`application/definitions/`): its fields and header aliases, the permissions it needs, `validate` (checks and matches every row, reading only) and `commit` (writes rows inside the engine's transaction, checking each again under the target's locks). Participants and enrolments are defined now; results (M4) add a third definition, not a second engine. The engine (`application/commands.ts`) owns the pipeline: upload (file checks and parsing in `infrastructure/files/`, rows staged, columns suggested) → mapping (staff confirm, every row checked) → review (decisions on duplicates) → ready → run (200 rows per transaction, idempotency key, resumable after an interruption) → report. The definitions reuse the participants' and enrolments' repositories inside the import's own transaction, so an imported record follows the same rules, numbering and locks as one entered by hand. Batch pages need the permissions of the batch's type, so their page rules are staff-only and the pages and use cases check the type.
 
 ### Configuration
 
@@ -190,7 +198,7 @@ Domain errors are typed (`DomainError` with a stable `code`). Actions map them t
 
 ### Background work
 
-MVP runs imports and PDF generation synchronously behind a bounded limit (e.g. ≤ 1,000 rows, ≤ 200 certificates per request), through a `JobRunner` interface. A worker (pg-boss on the same Postgres) can replace the in-process runner later without touching use cases. See [ADR-014](ADR/014-async-document-processing.md).
+MVP runs imports and PDF generation synchronously behind a bounded limit (e.g. ≤ 1,000 rows, ≤ 200 certificates per request), through a `JobRunner` interface. Imports (M3.4) run in the confirming request; a run cut short by a restart is resumed from the batch page. Clearing expired staged import data is a command (`pnpm imports:purge`) for a daily scheduler. A worker (pg-boss on the same Postgres) can replace the in-process runner later without touching use cases. See [ADR-014](ADR/014-async-document-processing.md).
 
 ## 6. Certificate engine
 
