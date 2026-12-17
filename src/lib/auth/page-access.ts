@@ -2,6 +2,8 @@ import "server-only";
 import { identityStore } from "@/modules/identity/server";
 import { participantDeps } from "@/modules/participants/server";
 import { programmeDeps } from "@/modules/programmes/server";
+import { enrolmentDeps } from "@/modules/enrolments/server";
+import { importDeps } from "@/modules/imports/server";
 import { hasPermissions, isStaff } from "@/lib/permissions";
 import { resolveActor } from "./actor";
 import { matchPageRule, type PageRule } from "./page-rules";
@@ -51,5 +53,9 @@ async function recordExists(kind: NonNullable<PageRule["record"]>, id: string, o
       return (await participantDeps.store.repositories.participants.find(organisationId, id)) !== null;
     case "programme":
       return (await programmeDeps.store.repositories.programmes.find(organisationId, id)) !== null;
+    case "enrolment":
+      return (await enrolmentDeps.store.repositories.enrolments.find(organisationId, id)) !== null;
+    case "import":
+      return (await importDeps.store.repositories.imports.find(organisationId, id)) !== null;
   }
 }
