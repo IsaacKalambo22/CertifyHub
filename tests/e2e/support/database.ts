@@ -81,10 +81,45 @@ export async function removeE2eData(): Promise<void> {
       `DELETE FROM audit_log WHERE actor_id IN (${users}) OR entity_id IN (${users})
          OR entity_id IN (SELECT id FROM invitation WHERE user_id IN (${users}))`,
     );
+    await db.query(
+      `DELETE FROM enrolment WHERE created_by_id IN (${users})
+         OR participant_id IN (SELECT id FROM participant WHERE created_by_id IN (${users}))
+         OR programme_id IN (SELECT id FROM programme WHERE created_by_id IN (${users}))`,
+    );
+    await db.query(`DELETE FROM import_batch WHERE uploaded_by_id IN (${users})`);
     await db.query(`DELETE FROM participant WHERE created_by_id IN (${users})`);
     await db.query(`DELETE FROM programme WHERE created_by_id IN (${users})`);
     await db.query(`DELETE FROM "user" WHERE id IN (${users})`);
     await db.query("DELETE FROM rate_limit_bucket");
     await db.query("COMMIT");
   });
+}
+
+/** An ACTIVE participant in the seeded organisation, created by `owner` (so cleanup finds it). The number is outside the real counter's range. */
+export async function createParticipantRow(owner: TestUser, firstName: string, lastName: string): Promise<{ id: string; participantNumber: string }> {
+  const id = `e2e-${randomUUID()}`;
+  const participantNumber = `P-9${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+  const key = (v: string) => v.toLowerCase();
+  await withTestDatabase((db) =>
+    db.query(
+      `INSERT INTO participant (id, organisation_id, participant_number, first_name, last_name, status, name_key, last_name_key, search_text, created_by_id, updated_by_id, updated_at)
+       SELECT $1, o.id, $2, $3, $4, 'ACTIVE', $5, $6, $7, $8, $8, now() FROM organisation o WHERE o.slug = 'default'`,
+      [id, participantNumber, firstName, lastName, `${key(firstName)} ${key(lastName)}`, key(lastName), `${key(firstName)} ${key(lastName)} ${participantNumber.toLowerCase()}`, owner.id],
+    ),
+  );
+  return { id, participantNumber };
+}
+
+/** A pass/fail programme in the seeded organisation with the given status, created by `owner`. */
+export async function createProgrammeRow(owner: TestUser, code: string, title: string, status: "PUBLISHED" | "IN_PROGRESS", capacity: number | null = null): Promise<string> {
+  const id = `e2e-${randomUUID()}`;
+  await withTestDatabase(async (db) => {
+    await db.query(
+      `INSERT INTO programme (id, organisation_id, code, title, delivery_mode, capacity, status, created_by_id, updated_by_id, updated_at)
+       SELECT $1, o.id, $2, $3, 'ONLINE', $4, $5, $6, $6, now() FROM organisation o WHERE o.slug = 'default'`,
+      [id, code, title, capacity, status, owner.id],
+    );
+    await db.query(`INSERT INTO programme_grading (programme_id, mode) VALUES ($1, 'PASS_FAIL')`, [id]);
+  });
+  return id;
 }
