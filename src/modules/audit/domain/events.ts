@@ -36,7 +36,13 @@ const participantField = z.enum([
 ]);
 const duplicateRule = z.enum(["NAME_AND_DATE_OF_BIRTH", "LAST_NAME_AND_PHONE"]);
 
+const importType = z.enum(["PARTICIPANTS", "ENROLMENTS"]);
+const importStatus = z.enum(["UPLOADED", "AWAITING_REVIEW", "READY", "PROCESSING", "COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED", "CANCELLED"]);
+const count = z.number().int().min(0);
+
 const programmeCode = z.string().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/);
+const enrolmentNumber = z.string().regex(/^E-[0-9]{6,}$/);
+const enrolmentStatus = z.enum(["REGISTERED", "ENROLLED", "IN_PROGRESS", "COMPLETED", "WITHDRAWN", "CANCELLED"]);
 const programmeStatus = z.enum(["DRAFT", "PUBLISHED", "IN_PROGRESS", "COMPLETED", "ARCHIVED"]);
 const programmeField = z.enum([
   "code",
@@ -77,8 +83,9 @@ export const AUDIT_METADATA_SCHEMAS = {
   "invitation.revoked": z.strictObject({ invitationId: id }),
   "invitation.accepted": z.strictObject({ invitationId: id }),
   "email.delivery_failed": z.strictObject({ template: emailTemplate }),
-  "participant.created": z.strictObject({ participantNumber }),
-  "participant.updated": z.strictObject({ fields: z.array(participantField).min(1) }),
+  // importBatchId: created or changed by that import.
+  "participant.created": z.strictObject({ participantNumber, importBatchId: id.optional() }),
+  "participant.updated": z.strictObject({ fields: z.array(participantField).min(1), importBatchId: id.optional() }),
   "participant.status_changed": z.strictObject({ from: participantStatus, to: participantStatus }),
   // Saved although it resembles other records. The reason staff gave is in `after`.
   "participant.duplicate_overridden": z.strictObject({
@@ -86,9 +93,25 @@ export const AUDIT_METADATA_SCHEMAS = {
   }),
   "programme.created": z.strictObject({ code: programmeCode }),
   "programme.updated": z.strictObject({ fields: z.array(programmeField).min(1) }),
-  "programme.status_changed": z.strictObject({ from: programmeStatus, to: programmeStatus }),
+  // Starting a programme also starts its enrolled participants; how many is recorded here.
+  "programme.status_changed": z.strictObject({ from: programmeStatus, to: programmeStatus, enrolmentsStarted: z.number().int().min(0).optional() }),
   // The programme row is gone; its code keeps the entry readable.
   "programme.deleted": z.strictObject({ code: programmeCode }),
+  "enrolment.created": z.strictObject({
+    enrolmentNumber,
+    participantId: id,
+    programmeId: id,
+    source: z.enum(["SELF", "ADMIN", "IMPORT"]),
+    status: enrolmentStatus,
+    importBatchId: id.optional(),
+  }),
+  // A reason for withdrawing or cancelling is free text, so it goes in `after`.
+  "enrolment.status_changed": z.strictObject({ from: enrolmentStatus, to: enrolmentStatus }),
+  // The file name may name people, so it goes in `after`.
+  "import.created": z.strictObject({ type: importType, format: z.enum(["CSV", "XLSX"]), rowCount: count, programmeId: id.optional() }),
+  "import.cancelled": z.strictObject({ from: importStatus }),
+  "import.confirmed": z.strictObject({ type: importType }),
+  "import.completed": z.strictObject({ status: importStatus, committed: count, skipped: count, failed: count, rejected: count }),
 } as const;
 
 /** The fields of a participant, as they were or became. Dates are YYYY-MM-DD. */
@@ -134,12 +157,14 @@ export const AUDIT_CHANGE_SCHEMAS = {
   "participant.updated": { before: participantValues, after: participantValues },
   "participant.duplicate_overridden": { before: null, after: z.strictObject({ reason: z.string().min(1).max(500) }) },
   "programme.updated": { before: programmeValues, after: programmeValues },
+  "enrolment.status_changed": { before: null, after: z.strictObject({ reason: z.string().min(1).max(500) }).optional() },
+  "import.created": { before: null, after: z.strictObject({ fileName: z.string().min(1).max(255) }) },
 } as const;
 
 export type AuditAction = keyof typeof AUDIT_METADATA_SCHEMAS;
 export type AuditMetadata<A extends AuditAction> = z.input<(typeof AUDIT_METADATA_SCHEMAS)[A]>;
 
-export const AUDIT_ENTITY_TYPES = ["User", "Invitation", "Organisation", "Participant", "Programme"] as const;
+export const AUDIT_ENTITY_TYPES = ["User", "Invitation", "Organisation", "Participant", "Programme", "Enrolment", "ImportBatch"] as const;
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 
 type ParticipantValues = z.input<typeof participantValues>;
@@ -150,7 +175,11 @@ type ChangesFor<A extends AuditAction> = A extends "participant.updated"
     ? { before: ProgrammeValues; after: ProgrammeValues }
     : A extends "participant.duplicate_overridden"
       ? { before?: undefined; after: { reason: string } }
-      : { before?: undefined; after?: undefined };
+      : A extends "enrolment.status_changed"
+        ? { before?: undefined; after?: { reason: string } }
+        : A extends "import.created"
+          ? { before?: undefined; after: { fileName: string } }
+          : { before?: undefined; after?: undefined };
 
 type EventFor<A extends AuditAction> = ChangesFor<A> & {
   action: A;
@@ -184,7 +213,8 @@ export function parseAuditChange(action: string, side: "before" | "after", value
   const schema = Object.hasOwn(AUDIT_CHANGE_SCHEMAS, action)
     ? AUDIT_CHANGE_SCHEMAS[action as keyof typeof AUDIT_CHANGE_SCHEMAS][side]
     : null;
-  if (schema) return parseStrict(action, schema, value);
+  // An optional side (e.g. a reason only some changes have) parses to undefined when absent.
+  if (schema) return (parseStrict(action, schema, value) as Record<string, unknown> | undefined) ?? null;
   if (value !== undefined) throw new AuditMetadataError(action, `"${side}" values are not expected`);
   return null;
 }
