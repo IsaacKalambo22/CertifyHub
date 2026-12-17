@@ -1,7 +1,7 @@
 // CertifyHub schema. See docs/DATABASE.md for the full logical model.
 // Milestones 1-2 cover identity, access control, account tokens, rate limiting
-// and audit; M3.1 adds participants, M3.2 programmes. Later stages and
-// milestones add enrolments, imports, results and certificates.
+// and audit; M3.1 adds participants, M3.2 programmes, M3.3 enrolments.
+// Later stages and milestones add imports, results and certificates.
 
 generator client {
   provider = "prisma-client"
@@ -37,6 +37,8 @@ model Organisation {
   participants    Participant[]
   numberSequences NumberSequence[]
   programmes      Programme[]
+  enrolments      Enrolment[]
+  importBatches   ImportBatch[]
 
   @@map("organisation")
 }
@@ -80,6 +82,11 @@ model User {
   participantsUpdated     Participant[]            @relation("ParticipantUpdatedBy")
   programmesCreated       Programme[]              @relation("ProgrammeCreatedBy")
   programmesUpdated       Programme[]              @relation("ProgrammeUpdatedBy")
+  enrolmentsCreated       Enrolment[]              @relation("EnrolmentCreatedBy")
+  enrolmentsUpdated       Enrolment[]              @relation("EnrolmentUpdatedBy")
+  enrolmentChanges        EnrolmentHistory[]
+  importsUploaded         ImportBatch[]            @relation("ImportUploadedBy")
+  importsConfirmed        ImportBatch[]            @relation("ImportConfirmedBy")
 
   @@map("user")
 }
@@ -298,6 +305,7 @@ model Participant {
   organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
   createdBy    User?        @relation("ParticipantCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   updatedBy    User?        @relation("ParticipantUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  enrolments   Enrolment[]
 
   /// Target for composite foreign keys, so another table can't link a participant across organisations.
   @@unique([organisationId, id])
@@ -378,6 +386,8 @@ model Programme {
   createdBy    User?             @relation("ProgrammeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   updatedBy    User?             @relation("ProgrammeUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
   grading      ProgrammeGrading?
+  enrolments   Enrolment[]
+  imports      ImportBatch[]
 
   /// Target for composite foreign keys (enrolments), so nothing can link a programme across organisations.
   @@unique([organisationId, id])
@@ -405,8 +415,216 @@ model ProgrammeGrading {
 }
 
 // ---------------------------------------------------------------------------
+// Enrolments (a participant in a programme; BR-003, BR-004)
+// ---------------------------------------------------------------------------
+
+enum EnrolmentStatus {
+  REGISTERED
+  ENROLLED
+  IN_PROGRESS
+  COMPLETED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum EnrolmentSource {
+  SELF
+  ADMIN
+  IMPORT
+}
+
+model Enrolment {
+  id              String          @id @default(cuid(2))
+  organisationId  String          @map("organisation_id")
+  /// "E-000001": per organisation, never reused.
+  enrolmentNumber String          @map("enrolment_number")
+  participantId   String          @map("participant_id")
+  programmeId     String          @map("programme_id")
+  source          EnrolmentSource
+  status          EnrolmentStatus
+  registeredAt    DateTime        @default(now()) @map("registered_at") @db.Timestamptz
+  completedAt     DateTime?       @map("completed_at") @db.Timestamptz
+  /// The import that created it, when source is IMPORT.
+  importBatchId   String?         @map("import_batch_id")
+  createdById     String?         @map("created_by_id")
+  updatedById     String?         @map("updated_by_id")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  organisation Organisation       @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  importBatch  ImportBatch?       @relation(fields: [organisationId, importBatchId], references: [organisationId, id], onDelete: Restrict)
+  /// Composite keys: the participant and the programme must belong to the enrolment's organisation.
+  participant  Participant        @relation(fields: [organisationId, participantId], references: [organisationId, id], onDelete: Restrict)
+  programme    Programme          @relation(fields: [organisationId, programmeId], references: [organisationId, id], onDelete: Restrict)
+  createdBy    User?              @relation("EnrolmentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy    User?              @relation("EnrolmentUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+  history      EnrolmentHistory[]
+
+  // Plus the partial unique index enrolment_active_unique (BR-004), in the migration.
+  @@unique([organisationId, id])
+  @@unique([organisationId, enrolmentNumber])
+  @@index([organisationId, programmeId, status])
+  @@index([organisationId, participantId])
+  @@index([organisationId, status])
+  @@index([importBatchId])
+  @@index([createdById])
+  @@index([updatedById])
+  @@map("enrolment")
+}
+
+/// Every status an enrolment has had, from its creation (previousStatus null). Rows are only ever added.
+model EnrolmentHistory {
+  id             String           @id @default(cuid(2))
+  enrolmentId    String           @map("enrolment_id")
+  previousStatus EnrolmentStatus? @map("previous_status")
+  newStatus      EnrolmentStatus  @map("new_status")
+  reason         String?
+  changedById    String?          @map("changed_by_id")
+  changedAt      DateTime         @default(now()) @map("changed_at") @db.Timestamptz
+
+  enrolment Enrolment @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  changedBy User?     @relation(fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([enrolmentId, changedAt])
+  @@index([changedById])
+  @@map("enrolment_history")
+}
+
+// ---------------------------------------------------------------------------
 // Rate limiting (fixed window; shared by every app instance)
 // ---------------------------------------------------------------------------
+
+// --- Imports (M3.4) -------------------------------------------------------------
+
+enum ImportType {
+  PARTICIPANTS
+  ENROLMENTS
+}
+
+enum ImportFormat {
+  CSV
+  XLSX
+}
+
+/// The file is read when it is uploaded, so there is no PARSING step to store.
+enum ImportStatus {
+  UPLOADED
+  AWAITING_REVIEW
+  READY
+  PROCESSING
+  COMPLETED
+  COMPLETED_WITH_ERRORS
+  FAILED
+  CANCELLED
+}
+
+enum ImportRowStatus {
+  VALID
+  INVALID
+  DUPLICATE
+  UNMATCHED
+  COMMITTED
+  SKIPPED
+  FAILED
+}
+
+/// Staff's decision for a DUPLICATE row.
+enum ImportRowAction {
+  SKIP
+  UPDATE
+  CREATE
+}
+
+model ImportBatch {
+  id             String       @id @default(cuid(2))
+  organisationId String       @map("organisation_id")
+  type           ImportType
+  /// ENROLMENTS only: the programme every row enrols into.
+  programmeId    String?      @map("programme_id")
+  /// Sanitised; metadata only. The file itself is never stored.
+  fileName       String       @map("file_name")
+  fileSha256     String       @map("file_sha256")
+  fileSize       Int          @map("file_size")
+  format         ImportFormat
+  rowCount       Int          @map("row_count")
+  status         ImportStatus @default(UPLOADED)
+  /// Batch-wide choices, e.g. the reason for creating rows that resemble existing participants.
+  options        Json         @default("{}")
+  /// Totals once processed.
+  summary        Json?
+  uploadedById   String?      @map("uploaded_by_id")
+  confirmedById  String?      @map("confirmed_by_id")
+  /// Set by the request that starts processing; the same key again is a replay.
+  idempotencyKey String?      @map("idempotency_key")
+  confirmedAt    DateTime?    @map("confirmed_at") @db.Timestamptz
+  completedAt    DateTime?    @map("completed_at") @db.Timestamptz
+  /// After this, the staged cell values are cleared; statuses and errors stay.
+  dataExpiresAt  DateTime     @map("data_expires_at") @db.Timestamptz
+  dataPurgedAt   DateTime?    @map("data_purged_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  organisation Organisation          @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  /// Plain key with SET NULL: a draft programme can still be deleted. The application checks the organisation.
+  programme    Programme?            @relation(fields: [programmeId], references: [id], onDelete: SetNull)
+  uploadedBy   User?                 @relation("ImportUploadedBy", fields: [uploadedById], references: [id], onDelete: SetNull)
+  confirmedBy  User?                 @relation("ImportConfirmedBy", fields: [confirmedById], references: [id], onDelete: SetNull)
+  rows         ImportRow[]
+  columns      ImportColumnMapping[]
+  enrolments   Enrolment[]
+
+  @@unique([organisationId, id])
+  @@unique([organisationId, idempotencyKey])
+  @@index([organisationId, createdAt])
+  @@index([organisationId, fileSha256])
+  @@index([programmeId])
+  @@index([uploadedById])
+  @@index([confirmedById])
+  @@index([dataExpiresAt])
+  @@map("import_batch")
+}
+
+model ImportRow {
+  id             String           @id @default(cuid(2))
+  batchId        String           @map("batch_id")
+  /// The line in the file (the header is line 1).
+  rowNumber      Int              @map("row_number")
+  /// The cells as read, by column position. Null once the staged data expires.
+  rawData        Json?            @map("raw_data")
+  normalisedData Json?            @map("normalised_data")
+  /// Null until the mapping is confirmed and the row checked.
+  status         ImportRowStatus?
+  /// [{ field, message }]: never cell values.
+  errors         Json             @default("[]")
+  /// Existing records this row matches: { kind, participants: [{ id, participantNumber, rules }] }.
+  matches        Json?
+  action         ImportRowAction?
+  targetEntityId String?          @map("target_entity_id")
+  processedAt    DateTime?        @map("processed_at") @db.Timestamptz
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, rowNumber])
+  @@index([batchId, status])
+  @@map("import_row")
+}
+
+model ImportColumnMapping {
+  id          String  @id @default(cuid(2))
+  batchId     String  @map("batch_id")
+  /// 0-based column position in the file.
+  columnIndex Int     @map("column_index")
+  header      String
+  /// Null: the column is ignored.
+  targetField String? @map("target_field")
+
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, columnIndex])
+  /// One column per field. NULLs are distinct, so any number of columns can be ignored.
+  @@unique([batchId, targetField])
+  @@map("import_column_mapping")
+}
 
 model RateLimitBucket {
   /// SHA-256 of "<policy>:<subject>"; raw IPs and emails are never stored.
