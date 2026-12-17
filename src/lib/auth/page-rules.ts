@@ -12,7 +12,7 @@ export type PageRule = {
   /** Any administrative permission; others belong in the portal. */
   staffOnly?: true;
   /** The record the route's `[param]` names. It must exist in the actor's organisation. */
-  record?: "user" | "role" | "participant" | "programme";
+  record?: "user" | "role" | "participant" | "programme" | "enrolment" | "import";
 };
 
 export const PAGE_RULES: readonly PageRule[] = [
@@ -28,6 +28,13 @@ export const PAGE_RULES: readonly PageRule[] = [
   { route: "/admin/programmes/new", permission: "programmes.create" },
   { route: "/admin/programmes/[id]", permission: "programmes.read", record: "programme" },
   { route: "/admin/programmes/[id]/edit", permission: "programmes.update", record: "programme" },
+  { route: "/admin/programmes/[id]/enrolments", permission: "enrolments.read", record: "programme" },
+  { route: "/admin/programmes/[id]/enrol", permission: "enrolments.manage", record: "programme" },
+  { route: "/admin/enrolments/[id]", permission: "enrolments.read", record: "enrolment" },
+  // Imports need the permissions of their type (participants or enrolments), which the pages check.
+  { route: "/admin/imports", staffOnly: true },
+  { route: "/admin/imports/new", staffOnly: true },
+  { route: "/admin/imports/[id]", staffOnly: true, record: "import" },
   { route: "/admin/users", permission: "users.manage" },
   { route: "/admin/users/new", permission: "users.manage" },
   { route: "/admin/users/[id]", permission: "users.manage", record: "user" },
