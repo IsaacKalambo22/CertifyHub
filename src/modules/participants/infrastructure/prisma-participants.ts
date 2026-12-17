@@ -14,6 +14,7 @@ import {
   type ParticipantValues,
 } from "../domain/participant";
 import type {
+  ParticipantContact,
   ParticipantFilter,
   ParticipantRef,
   ParticipantRepository,
@@ -122,6 +123,19 @@ export class PrismaParticipantRepository implements ParticipantRepository {
 
   findByEmail(organisationId: string, email: string): Promise<ParticipantRef | null> {
     return this.db.participant.findFirst({ where: { organisationId, email: email.toLowerCase() }, select: refSelect });
+  }
+
+  findByEmails(organisationId: string, emails: readonly string[]): Promise<ParticipantContact[]> {
+    if (emails.length === 0) return Promise.resolve([]);
+    return this.db.participant.findMany({ where: { organisationId, email: { in: [...emails] } }, select: { ...refSelect, email: true } });
+  }
+
+  findByNumbers(organisationId: string, numbers: readonly string[]): Promise<ParticipantContact[]> {
+    if (numbers.length === 0) return Promise.resolve([]);
+    return this.db.participant.findMany({
+      where: { organisationId, participantNumber: { in: [...numbers] } },
+      select: { ...refSelect, email: true },
+    });
   }
 
   async findPossibleDuplicates(
