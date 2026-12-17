@@ -41,7 +41,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
 /** Which items the actor sees. Icons can't cross to the client, so only the paths do. */
 async function allowedPaths() {
   const actor = await requireActorForPage();
-  return ADMIN_NAV.filter((i) => !i.permission || actor.permissions.has(i.permission)).map((i) => i.href);
+  return ADMIN_NAV.filter((i) => (!i.permission || actor.permissions.has(i.permission)) && (!i.when || i.when(actor.permissions))).map((i) => i.href);
 }
 
 async function SidebarLinks() {
