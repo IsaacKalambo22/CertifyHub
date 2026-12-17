@@ -12,6 +12,7 @@ import { requirePermissionForPage } from "@/lib/auth/dal";
 import { countryName, type Gender, type ParticipantField, type ParticipantStatus } from "@/modules/participants";
 import { setParticipantStatusAction } from "@/modules/participants/actions/participants";
 import { getParticipant, getParticipantHistory, participantDeps, type ParticipantHistoryEntry } from "@/modules/participants/server";
+import { enrolmentDeps, listParticipantEnrolments } from "@/modules/enrolments/server";
 import { FIELD_LABELS, GENDER_LABELS, participantName } from "../participant-text";
 
 /** The name is left out on purpose: titles end up in browser history. */
@@ -100,6 +101,12 @@ async function ParticipantDetail({ params, searchParams }: { params: Params; sea
         </Card>
       )}
 
+      {actor.permissions.has("enrolments.read") && actor.permissions.has("programmes.read") && (
+        <Suspense fallback={<div className="h-32 animate-pulse rounded-xl bg-muted" />}>
+          <Programmes actor={ref} id={p.id} />
+        </Suspense>
+      )}
+
       {canUpdate && (
         <Card>
           <CardHeader>
@@ -118,6 +125,38 @@ async function ParticipantDetail({ params, searchParams }: { params: Params; sea
         </Suspense>
       )}
     </>
+  );
+}
+
+async function Programmes({ actor, id }: { actor: Ref; id: string }) {
+  const enrolments = (await listParticipantEnrolments(enrolmentDeps, actor, id)) ?? [];
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle><h2>Programmes</h2></CardTitle>
+        <CardDescription>Every enrolment, newest first, including withdrawn and cancelled ones.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {enrolments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Not enrolled in any programme. Enrol participants from a programme’s page.</p>
+        ) : (
+          <ul className="divide-y text-sm">
+            {enrolments.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                <span className="wrap-anywhere">
+                  <Link href={`/admin/programmes/${e.programme.id}`} className="font-medium text-primary underline-offset-4 hover:underline">{e.programme.title}</Link>{" "}
+                  <span className="font-mono text-muted-foreground">{e.programme.code}</span>
+                  <span className="block text-muted-foreground">
+                    <Link href={`/admin/enrolments/${e.id}`} className="underline-offset-4 hover:underline">{e.enrolmentNumber}</Link> · registered {formatDate(e.registeredAt)}
+                  </span>
+                </span>
+                <StatusBadge status={e.status} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
