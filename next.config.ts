@@ -9,7 +9,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   // Enables forbidden(), which gives /forbidden its 403 status.
-  experimental: { authInterrupts: true },
+  experimental: {
+    authInterrupts: true,
+    // Import uploads: the 2 MB file limit (docs/SECURITY.md §5) plus room for the form's own bytes. The use case enforces 2 MB.
+    serverActions: { bodySizeLimit: 2 * 1024 * 1024 + 64 * 1024 },
+  },
   // Pages reached from emailed one-time links: never leak the URL, never index.
   async headers() {
     const tokenPageHeaders = [
