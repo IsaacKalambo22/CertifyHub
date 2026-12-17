@@ -164,7 +164,7 @@ describe("programme lifecycle", () => {
     expect(await step(actor, id, "archive")).toEqual({ status: "unchanged" });
     expect((await audit(id)).filter((e) => e.action === "programme.status_changed").map((e) => e.metadata)).toEqual([
       { from: "DRAFT", to: "PUBLISHED" },
-      { from: "PUBLISHED", to: "IN_PROGRESS" },
+      { from: "PUBLISHED", to: "IN_PROGRESS", enrolmentsStarted: 0 },
       { from: "IN_PROGRESS", to: "COMPLETED" },
       { from: "COMPLETED", to: "ARCHIVED" },
     ]);
