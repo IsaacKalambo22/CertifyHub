@@ -50,6 +50,13 @@ export interface ProgrammeRepository {
   update(organisationId: string, id: string, values: ProgrammeValues, actorId: string): Promise<void>;
   /** `completionDate` only when completing. */
   setStatus(organisationId: string, id: string, status: ProgrammeStatus, actorId: string, completionDate?: string): Promise<void>;
+  /** Enrolments of any status. A programme with enrolments is never deleted. */
+  countEnrolments(organisationId: string, id: string): Promise<number>;
+  /**
+   * Moves the programme's ENROLLED enrolments to IN_PROGRESS, with a history
+   * row each, and returns how many. Call it with the programme locked.
+   */
+  startEnrolments(organisationId: string, id: string, actorId: string): Promise<number>;
   /** Removes the programme and its grading. Callers check the status first. */
   delete(organisationId: string, id: string): Promise<void>;
 
