@@ -121,7 +121,8 @@ export async function updateProgramme(
 }
 
 export type ProgrammeStatusResult =
-  | { status: "changed"; from: ProgrammeStatus; to: ProgrammeStatus }
+  /** `enrolmentsStarted`: when starting, how many enrolled participants started with it. */
+  | { status: "changed"; from: ProgrammeStatus; to: ProgrammeStatus; enrolmentsStarted?: number }
   | { status: "unchanged" }
   | { status: "not_found" }
   | { status: "not_allowed"; current: ProgrammeStatus }
@@ -130,7 +131,8 @@ export type ProgrammeStatusResult =
 
 /**
  * Publishes, starts, completes or archives: one step forward along the
- * lifecycle, never back. Completing records today's date as the completion date.
+ * lifecycle, never back. Starting also starts every ENROLLED enrolment;
+ * completing records today's date and leaves enrolments to staff and results.
  */
 export async function changeProgrammeStatus(
   deps: ProgrammeDeps,
@@ -158,17 +160,26 @@ export async function changeProgrammeStatus(
 
     const completionDate = input.action === "complete" ? isoDay(deps.now()) : undefined;
     await r.programmes.setStatus(actor.organisationId, current.id, step.to, actor.userId, completionDate);
-    await r.audit.record({ ...auditBase(actor, current.id, ctx), action: "programme.status_changed", metadata: { from: current.status, to: step.to } });
-    return { status: "changed", from: current.status, to: step.to };
+    const enrolmentsStarted = input.action === "start" ? await r.programmes.startEnrolments(actor.organisationId, current.id, actor.userId) : undefined;
+    await r.audit.record({
+      ...auditBase(actor, current.id, ctx),
+      action: "programme.status_changed",
+      metadata: { from: current.status, to: step.to, ...(enrolmentsStarted !== undefined && { enrolmentsStarted }) },
+    });
+    return { status: "changed", from: current.status, to: step.to, ...(enrolmentsStarted !== undefined && { enrolmentsStarted }) };
   });
 }
 
-export type DeleteProgrammeResult = { status: "deleted"; code: string } | { status: "not_found" } | { status: "not_allowed"; current: ProgrammeStatus };
+export type DeleteProgrammeResult =
+  | { status: "deleted"; code: string }
+  | { status: "not_found" }
+  | { status: "not_allowed"; current: ProgrammeStatus }
+  /** Enrolments are history, even withdrawn ones: the programme stays. */
+  | { status: "has_enrolments"; count: number };
 
 /**
- * Removes a programme that hasn't started. Its audit entries stay. From M3.3
- * a programme with enrolments can't be deleted (the enrolment foreign key
- * refuses it as well).
+ * Removes a programme that hasn't started and has no enrolments of any status
+ * (the enrolment foreign key refuses it as well). Its audit entries stay.
  */
 export async function deleteProgramme(deps: ProgrammeDeps, actor: ActorRef, input: { id: string }, ctx: Context): Promise<DeleteProgrammeResult> {
   return deps.store.transaction(async (r): Promise<DeleteProgrammeResult> => {
@@ -176,6 +187,8 @@ export async function deleteProgramme(deps: ProgrammeDeps, actor: ActorRef, inpu
     const current = isRecordId(input.id) ? await r.programmes.lock(actor.organisationId, input.id) : null;
     if (!current) return { status: "not_found" };
     if (!isDeletable(current.status)) return { status: "not_allowed", current: current.status };
+    const enrolments = await r.programmes.countEnrolments(actor.organisationId, current.id);
+    if (enrolments > 0) return { status: "has_enrolments", count: enrolments };
 
     await r.programmes.delete(actor.organisationId, current.id);
     await r.audit.record({ ...auditBase(actor, current.id, ctx), action: "programme.deleted", metadata: { code: current.code } });
