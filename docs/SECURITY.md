@@ -27,7 +27,8 @@ This document describes the target controls. The table shows what is implemented
 | Email verification by 6-digit code | Implemented (M2), integration- and E2E-tested; replaces the emailed link |
 | HTTP security headers / CSP, `poweredByHeader: false`, `serverActions.allowedOrigins` | Planned (M7, before production) |
 | `pnpm audit` in CI | Planned — CI currently runs lint, typecheck, tests, circular check, build |
-| Upload, verification, PDF and public-page controls | Planned (M3–M6) |
+| Import uploads: type/size/signature checks, XLSX zip-bomb and macro refusal, formula-safe CSV export, staged-data expiry | Implemented (M3.4), integration- and E2E-tested |
+| Verification, PDF and public-page controls | Planned (M4–M6) |
 
 ## 1. Authentication
 
@@ -104,12 +105,14 @@ settings.manage    audit.read           reports.read
 
 ## 5. File handling
 
-- Uploads: `.csv` and `.xlsx` only. Check extension, MIME **and** magic bytes (XLSX = ZIP `PK\x03\x04`; CSV = valid UTF-8 text with no NUL bytes). Limits: 2 MB and 1,000 rows (approved for M3).
-- XLSX parsing: reject macro-enabled files, ignore formulas (read cached values only as raw strings, never as computed business values), guard against zip bombs (uncompressed size cap).
-- Stored under a random key (`imports/<org>/<uuid>`), never the user's filename. Original filename kept only as metadata, sanitised.
-- Buckets are private. Downloads go through an authorised route that issues a short-lived (≤ 5 min) signed URL.
-- **Formula injection:** every exported CSV/XLSX cell that starts with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'`.
-- Retention (approved for M3): uploaded files are not kept. The staged rows expire after 180 days; batch metadata and row results are kept.
+*Imports implemented in M3.4* (`src/modules/imports`), integration-tested against hostile files ([tests/integration/import-files.test.ts](../tests/integration/import-files.test.ts)).
+
+- Uploads: `.csv` and `.xlsx` only. Check extension, MIME **and** magic bytes (XLSX = ZIP `PK\x03\x04`; CSV = valid UTF-8 text with no NUL bytes, and not a ZIP). The declared type only rules files out (browsers send an empty type or `application/octet-stream` for files they don't know, so those pass to the content check). Limits: 2 MB and 1,000 rows (approved for M3), plus 50 columns; cells are cut to 1,000 characters. The Server Action body limit is 2 MB plus 64 KB of form overhead, and the upload form refuses a larger file before sending it.
+- XLSX parsing: no third-party parser. A small ZIP reader (Node's `zlib`) refuses encrypted, ZIP64 and multi-disk archives; every byte inflated counts against a 32 MB budget checked while inflating (`maxOutputLength`), not taken from the archive's size fields, which stops zip bombs. Macro-enabled workbooks are refused, by content type or a `vbaProject.bin` part, even when renamed `.xlsx`. Formulas are never evaluated: a formula cell gives the value Excel saved with it, as a raw string. Only the first sheet is read.
+- **The uploaded file is not stored** (approved retention): it is read in the upload request, and only its sanitised name (no folders, no control characters, at most 255 characters), size and SHA-256 are kept. There is therefore no storage key and no download of the original. (Generated documents in M5 will use private storage: random keys, never the user's filename, downloads through an authorised route issuing a short-lived (≤ 5 min) signed URL.)
+- **Formula injection:** every exported CSV/XLSX cell that starts with `=`, `+`, `-`, `@`, tab or CR is prefixed with `'` (implemented for the import problem report and templates; reused by M8 reports). Imported text is stored as typed: a name or address beginning with `=` is kept as text, and neutralised again whenever exported.
+- Retention (approved for M3): uploaded files are not kept. The staged rows expire 180 days after upload (`pnpm imports:purge`, to schedule daily, clears their cell values); batch metadata, row statuses, problems and totals are kept.
+- Access: a batch is visible and actionable only to holders of all the permissions of its type (participants: `participants.import` + `participants.read`; enrolments: `enrolments.manage` + `participants.read` + `programmes.read`), within the organisation. Updating existing participants from a file also needs `participants.update`. Without `participants.update`, review screens and the problem report hide personal details (gender, date of birth, nationality, address). Imports create no login account and send no email.
 
 ## 6. Data protection
 
