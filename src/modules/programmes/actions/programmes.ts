@@ -105,7 +105,11 @@ export async function changeProgrammeStatusAction(_prev: AdminActionState, formD
     revalidatePath("/admin/programmes", "layout");
     switch (result.status) {
       case "changed":
-        return { ok: STATUS_DONE[result.to] };
+        return {
+          ok: result.enrolmentsStarted
+            ? `${STATUS_DONE[result.to]} ${result.enrolmentsStarted} enrolled participant${result.enrolmentsStarted === 1 ? "" : "s"} started with it.`
+            : STATUS_DONE[result.to],
+        };
       case "unchanged":
         return { ok: "No change was needed." };
       case "not_found":
@@ -130,6 +134,8 @@ export async function deleteProgrammeAction(_prev: AdminActionState, formData: F
         return { error: "That programme was not found." };
       case "not_allowed":
         return { error: `A programme that is ${STATUS_NAME[result.current]} can’t be deleted.` };
+      case "has_enrolments":
+        return { error: "This programme has enrolments, so it can’t be deleted. Their history is kept." };
     }
   });
   if (deleted) {
