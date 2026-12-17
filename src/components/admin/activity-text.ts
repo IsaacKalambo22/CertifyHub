@@ -29,6 +29,12 @@ const SENTENCES: Record<AuditAction, (n: Names) => string> = {
   "programme.updated": (n) => `${n.actor} edited ${n.subject}`,
   "programme.status_changed": (n) => `${n.actor} changed the status of ${n.subject}`,
   "programme.deleted": (n) => `${n.actor} deleted ${n.subject}`,
+  "enrolment.created": (n) => `${n.actor} created ${n.subject}`,
+  "enrolment.status_changed": (n) => `${n.actor} changed the status of ${n.subject}`,
+  "import.created": (n) => `${n.actor} uploaded ${n.subject}`,
+  "import.cancelled": (n) => `${n.actor} cancelled ${n.subject}`,
+  "import.confirmed": (n) => `${n.actor} ran ${n.subject}`,
+  "import.completed": (n) => `${n.subject} finished`,
 };
 
 const STATUS_VERB: Record<string, string> = { DISABLED: "disabled", ACTIVE: "re-enabled", INVITED: "restored" };
@@ -36,6 +42,14 @@ const STATUS_VERB: Record<string, string> = { DISABLED: "disabled", ACTIVE: "re-
 const PARTICIPANT_STATUS_VERB: Record<string, string> = { ACTIVE: "activated", INACTIVE: "deactivated", ARCHIVED: "archived" };
 
 const PROGRAMME_STATUS_VERB: Record<string, string> = { PUBLISHED: "published", IN_PROGRESS: "started", COMPLETED: "completed", ARCHIVED: "archived" };
+
+const ENROLMENT_STATUS_VERB: Record<string, string> = {
+  ENROLLED: "confirmed",
+  IN_PROGRESS: "started",
+  COMPLETED: "completed",
+  WITHDRAWN: "recorded the withdrawal of",
+  CANCELLED: "cancelled",
+};
 
 /** How an entry's subject is named in activity text and links. */
 export function subjectName(subject: ActivitySubject | null): string {
@@ -45,6 +59,10 @@ export function subjectName(subject: ActivitySubject | null): string {
       return `participant ${subject.participantNumber}`;
     case "programme":
       return `programme ${subject.code}`;
+    case "enrolment":
+      return `enrolment ${subject.enrolmentNumber}`;
+    case "import":
+      return subject.type === "PARTICIPANTS" ? "a participant import" : "an enrolment import";
     default:
       return subject.name || subject.email;
   }
@@ -69,6 +87,8 @@ export function describeActivity(entry: Omit<RecentActivity, "at" | "id">, roleN
   if (participantVerb) return `${names.actor} ${participantVerb} ${names.subject}`;
   const programmeVerb = entry.action === "programme.status_changed" && PROGRAMME_STATUS_VERB[String(entry.metadata.to)];
   if (programmeVerb) return `${names.actor} ${programmeVerb} ${names.subject}`;
+  const enrolmentVerb = entry.action === "enrolment.status_changed" && ENROLMENT_STATUS_VERB[String(entry.metadata.to)];
+  if (enrolmentVerb) return `${names.actor} ${enrolmentVerb} ${names.subject}`;
   const sentence = (SENTENCES as Record<string, ((n: Names) => string) | undefined>)[entry.action];
   const text = sentence ? sentence(names) : entry.action;
   return text.charAt(0).toUpperCase() + text.slice(1);
