@@ -157,6 +157,23 @@ export class PrismaProgrammeRepository implements ProgrammeRepository {
     await this.change(organisationId, id, { status, updatedById: actorId, ...(completionDate && { completionDate: fromIsoDate(completionDate) }) });
   }
 
+  countEnrolments(organisationId: string, id: string): Promise<number> {
+    return this.db.enrolment.count({ where: { organisationId, programmeId: id } });
+  }
+
+  async startEnrolments(organisationId: string, id: string, actorId: string): Promise<number> {
+    // The one place outside the enrolments module that changes enrolments: ENROLLED → IN_PROGRESS is
+    // an allowed step there too (ENROLMENT_ACTIONS.start), taken here for all of them at once.
+    return this.db.$executeRaw`
+      WITH started AS (
+        UPDATE enrolment SET status = 'IN_PROGRESS', updated_by_id = ${actorId}, updated_at = now()
+        WHERE organisation_id = ${organisationId} AND programme_id = ${id} AND status = 'ENROLLED'
+        RETURNING id
+      )
+      INSERT INTO enrolment_history (id, enrolment_id, previous_status, new_status, reason, changed_by_id)
+      SELECT gen_random_uuid()::text, started.id, 'ENROLLED', 'IN_PROGRESS', 'The programme started.', ${actorId} FROM started`;
+  }
+
   async delete(organisationId: string, id: string): Promise<void> {
     // The grading goes with it (ON DELETE CASCADE).
     const { count } = await this.db.programme.deleteMany({ where: { id, organisationId } });
