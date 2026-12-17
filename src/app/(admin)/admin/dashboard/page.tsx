@@ -9,6 +9,9 @@ import {
   CalendarCheck,
   CalendarPlus,
   CirclePlay,
+  ClipboardCheck,
+  ClipboardList,
+  Hourglass,
   GraduationCap,
   MailQuestion,
   MailX,
@@ -31,13 +34,15 @@ import { countAuditEntries, listRecentActivity } from "@/modules/audit";
 import { getUserOverview, identityDeps, listRolesForAdmin } from "@/modules/identity/server";
 import { getParticipantOverview, PARTICIPANT_OVERVIEW_DAYS, participantDeps } from "@/modules/participants/server";
 import { getProgrammeOverview, programmeDeps } from "@/modules/programmes/server";
+import { enrolmentDeps, getEnrolmentOverview } from "@/modules/enrolments/server";
+import { importTypesFor } from "@/modules/imports";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
 /*
  * Each section shows figures only to people who hold the permission behind
  * them, and only figures that exist. Later modules add their own sections
- * (PRD §8: enrolments, results, certificates, verification).
+ * (PRD §8: results, certificates, verification).
  */
 export default function AdminDashboardPage() {
   return (
@@ -56,6 +61,8 @@ async function Dashboard() {
   const readsAudit = actor.permissions.has("audit.read");
   const readsParticipants = actor.permissions.has("participants.read");
   const readsProgrammes = actor.permissions.has("programmes.read");
+  const readsEnrolments = actor.permissions.has("enrolments.read");
+  const runsImports = importTypesFor(actor.permissions).length > 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -109,6 +116,12 @@ async function Dashboard() {
         </Suspense>
       )}
 
+      {readsEnrolments && (
+        <Suspense fallback={<TilesSkeleton />}>
+          <EnrolmentFigures actor={actor} />
+        </Suspense>
+      )}
+
       {managesUsers && (
         <Suspense fallback={<FiguresSkeleton />}>
           <UserFigures actor={actor} readsAudit={readsAudit} />
@@ -116,10 +129,10 @@ async function Dashboard() {
       )}
       {readsAudit && (
         <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-muted" />}>
-          <RecentActivity organisationId={actor.organisationId} links={{ user: managesUsers, participant: readsParticipants, programme: readsProgrammes }} />
+          <RecentActivity organisationId={actor.organisationId} links={{ user: managesUsers, participant: readsParticipants, programme: readsProgrammes, enrolment: readsEnrolments && readsParticipants && readsProgrammes, import: runsImports }} />
         </Suspense>
       )}
-      {!managesUsers && !readsAudit && !readsParticipants && !readsProgrammes && (
+      {!managesUsers && !readsAudit && !readsParticipants && !readsProgrammes && !readsEnrolments && (
         <Card>
           <CardHeader>
             <CardTitle><h2>Nothing to show yet</h2></CardTitle>
@@ -164,6 +177,19 @@ async function ProgrammeFigures({ actor }: { actor: Actor }) {
       />
       <StatTile label="In progress" value={p.inProgress} icon={CirclePlay} href="/admin/programmes?status=in_progress" hint="Training under way" />
       <StatTile label="Completed" value={p.completed} icon={CalendarCheck} href="/admin/programmes?status=completed" hint="Not yet archived" />
+    </section>
+  );
+}
+
+async function EnrolmentFigures({ actor }: { actor: Actor }) {
+  await connection();
+  const e = await getEnrolmentOverview(enrolmentDeps, { userId: actor.userId, organisationId: actor.organisationId });
+  return (
+    <section aria-label="Enrolments at a glance" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <StatTile label="Enrolments" value={e.active} icon={ClipboardList} hint="Withdrawn and cancelled not counted" />
+      <StatTile label="Awaiting confirmation" value={e.awaitingConfirmation} icon={Hourglass} hint="Self-enrolments for staff to confirm" />
+      <StatTile label="Taking part" value={e.enrolled + e.inProgress} icon={CirclePlay} hint={`${e.inProgress} in progress, ${e.enrolled} not started`} />
+      <StatTile label="Completed enrolments" value={e.completed} icon={ClipboardCheck} hint="Participants who finished" />
     </section>
   );
 }
@@ -239,7 +265,7 @@ async function UserFigures({ actor, readsAudit }: { actor: Actor; readsAudit: bo
   );
 }
 
-const SUBJECT_PATHS = { user: "users", participant: "participants", programme: "programmes" } as const;
+const SUBJECT_PATHS = { user: "users", participant: "participants", programme: "programmes", enrolment: "enrolments", import: "imports" } as const;
 
 async function RecentActivity({ organisationId, links }: { organisationId: string; links: Record<keyof typeof SUBJECT_PATHS, boolean> }) {
   const entries = await listRecentActivity(organisationId, 10);
