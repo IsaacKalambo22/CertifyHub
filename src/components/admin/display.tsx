@@ -17,6 +17,10 @@ const STATUS: Record<string, { label: string; variant: "default" | "secondary" |
   PUBLISHED: { label: "Published", variant: "default" },
   IN_PROGRESS: { label: "In progress", variant: "secondary" },
   COMPLETED: { label: "Completed", variant: "secondary" },
+  REGISTERED: { label: "Awaiting confirmation", variant: "outline" },
+  ENROLLED: { label: "Enrolled", variant: "default" },
+  WITHDRAWN: { label: "Withdrawn", variant: "outline" },
+  CANCELLED: { label: "Cancelled", variant: "outline" },
 };
 
 export function StatusBadge({ status }: { status: string }) {
