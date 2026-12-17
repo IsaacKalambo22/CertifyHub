@@ -5,6 +5,8 @@ import { PrismaParticipantStore } from "./infrastructure/participant-store";
 
 /** Server-only entry point of the participants module: wired dependencies and use cases. */
 export const participantDeps: ParticipantDeps = { store: new PrismaParticipantStore(db), now: () => new Date() };
+/** For modules that change participants inside their own transaction (imports). */
+export { PrismaParticipantRepository } from "./infrastructure/prisma-participants";
 
 export type * from "./application/ports";
 export { createParticipant, setParticipantStatus, updateParticipant } from "./application/commands";
