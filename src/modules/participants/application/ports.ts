@@ -35,6 +35,7 @@ export type ParticipantFilter = {
 };
 
 export type ParticipantRef = { id: string; participantNumber: string; status: ParticipantStatus };
+export type ParticipantContact = ParticipantRef & { email: string | null };
 export type PossibleDuplicate = ParticipantRef & { firstName: string; middleName: string | null; lastName: string; rules: DuplicateRule[] };
 
 export interface ParticipantRepository {
@@ -57,6 +58,9 @@ export interface ParticipantRepository {
   allocateNumber(organisationId: string): Promise<string>;
 
   findByEmail(organisationId: string, email: string): Promise<ParticipantRef | null>;
+  /** For imports: the participants with these (lower-case) emails, or these numbers. */
+  findByEmails(organisationId: string, emails: readonly string[]): Promise<ParticipantContact[]>;
+  findByNumbers(organisationId: string, numbers: readonly string[]): Promise<ParticipantContact[]>;
   /** Up to 10 records that match `values` by one of `rules`, archived ones included. */
   findPossibleDuplicates(
     organisationId: string,
