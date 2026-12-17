@@ -3,7 +3,7 @@ import { burnPasswordCheck, verifyPassword } from "@/infrastructure/security/pas
 import { loginSchema } from "../domain/credentials";
 import { identityStore } from "../server";
 import type { RateLimiter } from "@/lib/rate-limit";
-import { checkRateLimits } from "./deps";
+import { checkRateLimits, type RequestContext } from "./deps";
 import type { UserRepository } from "./ports";
 
 export type AuthenticatedUser = {
@@ -48,11 +48,12 @@ export type SignInResult =
  * Sign-in with per-IP and per-account limits, checked before the password so
  * guessing is throttled. The account limit is keyed on the submitted email
  * whether or not it exists, so a "too many attempts" answer reveals nothing.
- * A successful sign-in clears that account's counter.
+ * A successful sign-in clears that account's counter. Both outcomes are audited;
+ * attempts stopped by a limit are not, so they can't fill the audit log.
  */
 export async function signInWithPassword(
   raw: unknown,
-  ctx: { ip: string | null },
+  ctx: RequestContext,
   limiter: RateLimiter,
   users: UserRepository = identityStore.repositories.users,
 ): Promise<SignInResult> {
@@ -66,7 +67,15 @@ export async function signInWithPassword(
   if (limited) return limited;
 
   const user = await authenticateWithPassword(parsed.data, users);
-  if (!user) return { status: "invalid" };
+  const base = { organisationId: ctx.organisationId, entityType: "User", metadata: {}, ip: ctx.ip } as const;
+  const { audit } = identityStore.repositories;
+  if (!user) {
+    // The same work whether or not the address has an account, so timing doesn't tell.
+    const target = await users.findByEmail(parsed.data.email);
+    await audit.record({ ...base, action: "user.sign_in_failed", actorId: null, entityId: target?.id ?? null });
+    return { status: "invalid" };
+  }
+  await audit.record({ ...base, action: "user.signed_in", actorId: user.id, entityId: user.id });
   await limiter.reset("login:account", parsed.data.email);
   return { status: "ok", user };
 }

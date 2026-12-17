@@ -80,10 +80,17 @@ export interface UserRepository {
 export type TokenIssue = { userId: string; tokenHash: string; expiresAt: Date };
 
 export interface EmailVerificationTokenRepository {
-  /** Invalidates the user's unused tokens, then stores the new one: only the newest link works. */
-  issue(input: TokenIssue & { email: string }): Promise<void>;
-  /** Atomically marks an unused, unexpired token used. Null if missing, used, expired, or lost a race. */
-  consume(tokenHash: string, now: Date): Promise<{ userId: string; email: string } | null>;
+  /** Invalidates the user's unused codes, then stores the new one: only the newest code works. */
+  issue(input: TokenIssue & { email: string; codeHash: string }): Promise<void>;
+  /** A pending registration without a code, for an address that already has an account. Leaves real codes alone. */
+  issueDecoy(input: TokenIssue & { email: string }): Promise<void>;
+  /** What the registering browser's token stands for, whether or not its code was replaced or has expired. */
+  findPending(tokenHash: string, issuedAfter: Date): Promise<{ id: string; userId: string; email: string; hasCode: boolean } | null>;
+  /**
+   * Counts one attempt against the user's usable code and returns it, row-locked
+   * until the transaction ends. Empty when it is used, expired or out of attempts.
+   */
+  countAttempt(userId: string, now: Date, maxAttempts: number): Promise<Array<{ email: string; tokenHash: string; codeHash: string }>>;
   invalidateActive(userId: string, now: Date): Promise<number>;
 }
 
