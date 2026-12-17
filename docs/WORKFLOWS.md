@@ -24,7 +24,8 @@ All transitions are enforced by domain policies on the server. Any transition no
 **Duplicate handling**
 
 - Staff form (M3.1): a taken email is refused. The same name and date of birth, or the same last name and phone, shows the matching records (archived ones too) and saves nothing until staff confirm it is a different person and give a reason. A match that appeared in the meantime is shown first. Nothing is merged automatically.
-- Import row with an email that matches an existing participant → flagged `DUPLICATE`, admin chooses *skip* or *update fields* (update creates an audit entry; never silent).
+- Import row with an email that matches an existing participant → flagged `DUPLICATE`, admin chooses *skip* (the default) or *update fields* (only the fields the file gives a value for; the email and number never change; needs `participants.update`; audited as `participant.updated`; never silent). *Implemented in M3.4.*
+- Import row that resembles existing participants (same rules as the staff form) → flagged `DUPLICATE`, admin chooses *skip* (the default) or *create anyway*, with one reason for the batch, recorded per participant as `participant.duplicate_overridden`. Two rows of one file that resemble each other: the second fails when committed, naming the participant the first created. *Implemented in M3.4.*
 - Import row with email matching an existing **user** → participant is linked to that user only if the user has verified that email; no new account.
 
 **Participant status**
@@ -57,27 +58,70 @@ Grading mode cannot change once any result exists (BR-005).
 - **Start is manual.** The list and dashboard flag published programmes whose start date has come ("due to start"); automatic start waits for a background job.
 - **Completing** records today's date (UTC) as the completion date.
 - **Editing:** a draft can change everything; a published or in-progress programme everything except its code, and its grading must stay complete; completed and archived programmes are read-only. Every edit records old and new values in the audit log.
-- **Deleting** needs `programmes.update` and is possible only in `DRAFT` or `PUBLISHED`. From M3.3 it also needs no enrolments (the enrolment foreign key refuses it as well). The audit entries stay.
+- **Deleting** needs `programmes.update` and is possible only in `DRAFT` or `PUBLISHED`, and only without enrolments of any status (the enrolment foreign key refuses it as well). The audit entries stay.
+- **Starting** also moves every `ENROLLED` enrolment to `IN_PROGRESS`, with a history row ("The programme started.") each; the audit entry records how many. `REGISTERED` ones keep waiting for staff. Completing changes no enrolment.
 - No step goes back: a published programme can't return to draft, and an archived one stays archived.
 - Grade boundaries are configured from M4; the template guard on publish arrives with M5; the issuance-batch guard on archive with M5.
 
+## 2a. Enrolment lifecycle
+
+*Implemented in M3.3 (decisions of 2026-12-16).*
+
+```
+REGISTERED ──confirm──▶ ENROLLED ──start──▶ IN_PROGRESS ──complete──▶ COMPLETED
+     │                     │                     │
+     └─────────────────────┴─────────────────────┴──withdraw / cancel (reason)──▶ WITHDRAWN / CANCELLED
+```
+
+| Action   | From                                   | Programme must be            | Notes                                              |
+| -------- | -------------------------------------- | ---------------------------- | -------------------------------------------------- |
+| enrol    | —                                      | `PUBLISHED` or `IN_PROGRESS` | Staff: starts `ENROLLED`, or `IN_PROGRESS` if the programme is under way. Self-enrolment (M3.5) starts `REGISTERED`. |
+| confirm  | `REGISTERED`                           | `PUBLISHED` or `IN_PROGRESS` | Leads where staff enrolment would.                 |
+| start    | `ENROLLED`                             | `IN_PROGRESS` or `COMPLETED` | Usually done for all by starting the programme.    |
+| complete | `IN_PROGRESS`                          | `IN_PROGRESS` or `COMPLETED` | Records `completedAt`.                             |
+| withdraw | `REGISTERED`, `ENROLLED`, `IN_PROGRESS` | any                          | The participant left. Reason required.             |
+| cancel   | `REGISTERED`, `ENROLLED`, `IN_PROGRESS` | any                          | Staff decision or mistake. Reason required.        |
+
+All need `enrolments.manage`. `COMPLETED`, `WITHDRAWN` and `CANCELLED` are final; enrolling again creates a new enrolment with a new number. Every change adds an `EnrolmentHistory` row and an audit entry (the reason goes in the audit entry's `after`, not its metadata).
+
+- **Who:** only `ACTIVE` participants of the organisation; one active enrolment per participant and programme (BR-004).
+- **Capacity** is a hard limit for everyone: withdrawn and cancelled enrolments free their place; staff raise the capacity to enrol more.
+- **Bulk enrolment:** from a programme's page, up to 100 participants at once. Each is checked on its own; the rest are enrolled and the skipped ones listed with the reason (not found, not active, already enrolled, no place left). The participant search is a POST, so names stay out of URLs.
+
 ## 3. Import pipeline
 
+*Implemented in M3.4* for participants and enrolments (`/admin/imports`); results join in M4.
+
 ```
-UPLOADED → PARSING → AWAITING_REVIEW → READY → PROCESSING → COMPLETED
-                │            │            │          └────→ COMPLETED_WITH_ERRORS
-                └→ FAILED    └→ CANCELLED └→ CANCELLED       FAILED
+UPLOADED → AWAITING_REVIEW ⇄ READY → PROCESSING → COMPLETED
+    │            │             │          ├────→ COMPLETED_WITH_ERRORS
+    └→ CANCELLED └→ CANCELLED  └→ CANCELLED      └────→ FAILED
 ```
 
-1. **Upload** — type/size/signature checks, store file, compute SHA-256, create `ImportBatch(UPLOADED)`.
-2. **Parse** — read rows, detect header row and columns → `ImportRow.rawData`.
-3. **Map** — auto-suggest mappings by header name; user confirms → `ImportColumnMapping`.
-4. **Validate** — per row: schema (Zod), normalisation (trim, case, dates), in-file duplicates, DB references, business rules. Store `status` + `errors` per row. Batch → `AWAITING_REVIEW`.
-5. **Review** — user sees counts and row-level errors, resolves unmatched/duplicates, can download an error report. Marks batch `READY`.
-6. **Confirm/Process** — with idempotency key. Valid rows are committed in chunks (default 200 rows per transaction). Each row records `COMMITTED`/`FAILED` and `targetEntityId`.
-7. **Report** — totals for committed, skipped, failed; downloadable CSV of rejected rows with reasons (formula-escaped).
+The file is read during the upload request, so the planned `PARSING` step is never stored, and a file that can't be read is refused there (no batch is created).
+
+1. **Upload** — type/size/signature checks ([SECURITY.md §5](SECURITY.md#5-file-handling)), read the first sheet, compute SHA-256, stage every row's cells (`ImportRow.rawData`, status not yet set), create `ImportBatch(UPLOADED)`. The file itself is not kept. Enrolment imports choose their programme here (published or in progress).
+2. **Parse** — the first non-empty row is the header; blank rows are skipped; rows keep the file's own row numbers.
+3. **Map** — mappings suggested from header names and aliases ("Surname" → last name, "DOB" → date of birth); staff confirm or change them → `ImportColumnMapping`.
+4. **Validate** — per row: schema (Zod, the same as the staff forms), normalisation (trim, case, `F`/`Male`, country names, ISO dates and Excel dates; day-first or month-first text dates are refused as ambiguous), in-file duplicates, DB references, business rules. Store `status` + `errors` per row. Batch → `AWAITING_REVIEW`. Mapping again re-checks every row and resets duplicate decisions.
+5. **Review** — staff see counts and row-level problems, decide on each duplicate (skip is the default), can download the problem report. Marks batch `READY` (needs at least one row to import); `READY` can go back to review.
+6. **Confirm/Process** — with an idempotency key from the confirming form. Rows are committed 200 per transaction; each is checked again under the target's locks, and records `COMMITTED`, `SKIPPED` or `FAILED` (with the reason) and `targetEntityId`. One failing row never undoes the others. A run with no progress for 2 minutes (the server stopped) can be resumed from the batch page and carries on with the unprocessed rows.
+7. **Report** — totals for committed, skipped, failed and rejected (invalid or unmatched); downloadable CSV of every row not imported, with reasons and the original cells (formula-escaped). `COMPLETED_WITH_ERRORS` when any row failed or was rejected; `FAILED` when nothing was committed and rows failed.
 
 A partially successful import states exactly which rows were committed and which were rejected.
+
+The same file uploaded again (same SHA-256 in the organisation) shows a warning linking the earlier import; it doesn't block.
+
+### Participant import specifics
+
+- Columns: first name and last name (required), middle name, email, phone, gender, date of birth, nationality, address. Participant numbers are always assigned by the counter, never imported.
+- No login account and no email: portal access stays a separate, explicit step (M3.5).
+
+### Enrolment import specifics
+
+- Programme chosen first; columns: participant number and/or email.
+- Match by participant number, then by email, against the organisation's participants. Never by name. No match → `UNMATCHED`. A number and an email that belong to different people → `INVALID`. Participant not active → `INVALID`. Same participant twice → `INVALID` (second row). Already enrolled → `DUPLICATE` (skipped).
+- Committed as `source = IMPORT` with the batch's id, starting `ENROLLED` (or `IN_PROGRESS` in a started programme), under the programme's lock: places are counted as for enrolments made by hand, and rows past the capacity fail with "No place left".
 
 ### Results import specifics
 
