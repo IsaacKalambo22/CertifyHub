@@ -89,7 +89,9 @@ export async function listEntityHistory(input: {
 export type ActivitySubject =
   | { kind: "user"; id: string; name: string | null; email: string }
   | { kind: "participant"; id: string; participantNumber: string }
-  | { kind: "programme"; id: string; code: string };
+  | { kind: "programme"; id: string; code: string }
+  | { kind: "enrolment"; id: string; enrolmentNumber: string }
+  | { kind: "import"; id: string; type: "PARTICIPANTS" | "ENROLMENTS" };
 export type RecentActivity = AuditEntry & { subject: ActivitySubject | null };
 
 /** The organisation's newest entries, without sign-ins (they would drown the rest). Callers check `audit.read`. */
@@ -110,17 +112,21 @@ export async function listRecentActivity(organisationId: string, limit: number):
   });
   const idsOf = (type: string) => rows.filter((r) => r.entityType === type && r.entityId).map((r) => r.entityId!);
   const person = { id: true, name: true, email: true } as const;
-  const [users, invitations, participants, programmes] = await Promise.all([
+  const [users, invitations, participants, programmes, enrolments, imports] = await Promise.all([
     db.user.findMany({ where: { id: { in: idsOf("User") } }, select: person }),
     db.invitation.findMany({ where: { organisationId, id: { in: idsOf("Invitation") } }, select: { id: true, user: { select: person } } }),
     db.participant.findMany({ where: { organisationId, id: { in: idsOf("Participant") } }, select: { id: true, participantNumber: true } }),
     db.programme.findMany({ where: { organisationId, id: { in: idsOf("Programme") } }, select: { id: true, code: true } }),
+    db.enrolment.findMany({ where: { organisationId, id: { in: idsOf("Enrolment") } }, select: { id: true, enrolmentNumber: true } }),
+    db.importBatch.findMany({ where: { organisationId, id: { in: idsOf("ImportBatch") } }, select: { id: true, type: true } }),
   ]);
   const subjects = new Map<string, RecentActivity["subject"]>([
     ...users.map((u) => [u.id, { kind: "user", ...u }] as const),
     ...invitations.map((i) => [i.id, { kind: "user", ...i.user }] as const),
     ...participants.map((p) => [p.id, { kind: "participant", ...p }] as const),
     ...programmes.map((p) => [p.id, { kind: "programme", ...p }] as const),
+    ...enrolments.map((e) => [e.id, { kind: "enrolment", ...e }] as const),
+    ...imports.map((b) => [b.id, { kind: "import", ...b }] as const),
   ]);
   return rows.map((r) => ({
     ...r,
