@@ -6,7 +6,7 @@ CertifyHub manages the credential lifecycle for externally delivered training: p
 
 > **Status:** Milestone 1 (engineering foundation) complete: docs, app shell, database, authentication and permission layer, PostgreSQL integration tests, CI, production Docker image, circular-import check.
 > Milestone 2 (identity and access) is implemented: registration, email verification, invitations, password recovery, sessions, and user and role administration.
-> Milestone 3 is in progress: participant management (M3.1) is implemented; programmes (M3.2) are implemented and under review. Enrolments, imports and portal linking follow.
+> Milestone 3 is in progress: participant management (M3.1) and programmes (M3.2) are implemented; enrolments (M3.3) and CSV/XLSX imports of participants and enrolments (M3.4) are implemented and under review. Portal linking follows.
 > Milestone 1.5 adds the public homepage (`/`): product presentation only; capabilities shown there are described as in development until their milestones ship.
 
 ## Documentation
@@ -53,6 +53,7 @@ Sign in at `/login` with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`.
 | `pnpm test` | Both Vitest projects |
 | `pnpm test:e2e` | Browser tests (Playwright) against the production build: run `pnpm build` first, needs Postgres and Mailpit. On macOS 13: `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` |
 | `pnpm check:circular` | Fails on circular imports in `src/` (madge) |
+| `pnpm imports:purge` | Clears the staged rows of imports older than 180 days (schedule daily) |
 
 `certifyhub_test` is created by `docker/postgres/init` the first time the Postgres volume is initialised. If your volume predates that script, create it once: `docker compose exec postgres createdb -U certifyhub certifyhub_test`. Integration tests apply migrations and the seed to it themselves and refuse to run against any other database.
 
