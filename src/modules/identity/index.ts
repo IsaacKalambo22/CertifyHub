@@ -12,7 +12,8 @@ export {
   forgotPasswordSchema,
   profileSchema,
   PASSWORD_RESET_TTL_MINUTES,
-  EMAIL_VERIFICATION_TTL_HOURS,
+  EMAIL_CODE_TTL_MINUTES,
+  PENDING_VERIFICATION_TTL_MINUTES,
   INVITATION_TTL_HOURS,
 } from "./domain/registration";
 export type { RegistrationInput, AcceptInvitationInput, InvitationInput } from "./domain/registration";
