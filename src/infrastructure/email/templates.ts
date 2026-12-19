@@ -3,8 +3,8 @@ import type { EmailMessage } from "./types";
 /*
  * Transactional email templates. Plain text plus minimal inline-styled HTML:
  * no images, fonts, tracking pixels or other remote resources. Every
- * interpolated value is HTML-escaped. Links carry a one-time token, so the
- * body must never be logged.
+ * interpolated value is HTML-escaped. Bodies carry one-time tokens and codes,
+ * so they must never be logged.
  */
 
 const escapeHtml = (value: string) =>
@@ -13,17 +13,26 @@ const escapeHtml = (value: string) =>
 /** Removes CR/LF, so a user-supplied name can't inject headers or extra lines. */
 const singleLine = (value: string) => value.replace(/[\r\n]+/g, " ").trim();
 
-function layout(paragraphs: string[], action: { label: string; url: string }, footer: string): string {
+/** The shared frame. `main` is trusted HTML built here, with its values already escaped. */
+function frame(paragraphs: string[], main: string, footer: string): string {
   const body = paragraphs.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`).join("");
-  const url = escapeHtml(action.url);
   return `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f6f7f9;font-family:Arial,Helvetica,sans-serif;color:#111827;font-size:15px;line-height:1.5">
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:32px">
 <p style="margin:0 0 24px;font-weight:bold;font-size:18px">CertifyHub</p>
 ${body}
-<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px">${escapeHtml(action.label)}</a></p>
-<p style="margin:0 0 16px;font-size:13px;color:#4b5563">If the button does not work, copy this link into your browser:<br><span style="word-break:break-all">${url}</span></p>
+${main}
 <p style="margin:24px 0 0;font-size:13px;color:#4b5563">${escapeHtml(footer)}</p>
 </div></body></html>`;
+}
+
+function layout(paragraphs: string[], action: { label: string; url: string }, footer: string): string {
+  const url = escapeHtml(action.url);
+  return frame(
+    paragraphs,
+    `<p style="margin:24px 0"><a href="${url}" style="display:inline-block;background:#111827;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px">${escapeHtml(action.label)}</a></p>
+<p style="margin:0 0 16px;font-size:13px;color:#4b5563">If the button does not work, copy this link into your browser:<br><span style="word-break:break-all">${url}</span></p>`,
+    footer,
+  );
 }
 
 function text(paragraphs: string[], action: { label: string; url: string }, footer: string): string {
@@ -43,15 +52,25 @@ function build(
 
 const hours = (n: number) => (n === 1 ? "1 hour" : `${n} hours`);
 
-export function emailVerificationEmail(input: { to: string; firstName: string; url: string; expiresInHours: number }) {
-  return build(
-    "email_verification",
-    input.to,
-    "Confirm your email address",
-    [`Hello ${singleLine(input.firstName)},`, `Confirm your email address to finish setting up your CertifyHub account. This link expires in ${hours(input.expiresInHours)} and can be used once.`],
-    { label: "Confirm email address", url: input.url },
-    "If you did not create a CertifyHub account, you can ignore this email.",
-  );
+/** The code is the only content to act on: no link, so nobody can verify an account they didn't create by clicking. */
+export function emailVerificationEmail(input: { to: string; firstName: string; code: string; expiresInMinutes: number }): EmailMessage {
+  const paragraphs = [
+    `Hello ${singleLine(input.firstName)},`,
+    `Enter this code on the CertifyHub page where you created your account. It expires in ${minutes(input.expiresInMinutes)} and can be used once.`,
+  ];
+  const footer =
+    "Never share this code: CertifyHub will not ask you for it. If you did not create a CertifyHub account, someone may have typed your address by mistake. Ignore this email and the address stays unconfirmed.";
+  return {
+    template: "email_verification",
+    to: input.to,
+    subject: "Your CertifyHub verification code",
+    text: [...paragraphs, `Your code: ${input.code}`, footer].join("\n\n"),
+    html: frame(
+      paragraphs,
+      `<p style="margin:24px 0;padding:16px;background:#f3f4f6;border-radius:8px;text-align:center;font-family:Consolas,Menlo,monospace;font-size:32px;font-weight:bold;letter-spacing:8px">${escapeHtml(input.code)}</p>`,
+      footer,
+    ),
+  };
 }
 
 export function invitationEmail(input: {
@@ -91,7 +110,7 @@ export function existingAccountNoticeEmail(input: { to: string; firstName: strin
     "existing_account_notice",
     input.to,
     "Someone tried to register with your email address",
-    [`Hello ${singleLine(input.firstName)},`, "Someone tried to create a CertifyHub account with this email address, but you already have one. You can sign in, or reset your password from the sign-in page if you have forgotten it."],
+    [`Hello ${singleLine(input.firstName)},`, "Someone tried to create a CertifyHub account with this email address, but you already have one. You can sign in with it. If you have forgotten the password, or did not create the account yourself, use \"Forgot password?\" on the sign-in page to set your own."],
     { label: "Sign in", url: input.signInUrl },
     "If this was not you, no action is needed; no new account was created.",
   );

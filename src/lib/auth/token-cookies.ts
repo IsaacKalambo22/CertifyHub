@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { env } from "@/config/env";
 import { isWellFormedToken } from "@/infrastructure/security/tokens";
+import { PENDING_VERIFICATION_TTL_MINUTES } from "@/modules/identity";
 
 /**
  * Emailed links carry a one-time token in the URL. The link's route handler
@@ -13,6 +14,7 @@ import { isWellFormedToken } from "@/infrastructure/security/tokens";
  * must submit the page's form.
  */
 export const TOKEN_COOKIES = {
+  /** Not from a link: registration sets it, so that browser can enter the emailed code. */
   emailVerification: { name: "ch_email_verification", path: "/verify-email" },
   invitation: { name: "ch_invitation", path: "/accept-invitation" },
   passwordReset: { name: "ch_password_reset", path: "/reset-password" },
@@ -50,6 +52,18 @@ export function exchangeTokenForCookie(request: Request, cookie: TokenCookie): N
 export async function readTokenCookie(cookie: TokenCookie): Promise<string | null> {
   const value = (await cookies()).get(cookie.name)?.value;
   return isWellFormedToken(value) ? value : null;
+}
+
+/** Server Actions only. Remembers which registration this browser may verify (see email-verification.ts). */
+export async function setPendingVerificationCookie(token: string): Promise<void> {
+  const { name, path } = TOKEN_COOKIES.emailVerification;
+  (await cookies()).set(name, token, {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    path,
+    maxAge: PENDING_VERIFICATION_TTL_MINUTES * 60,
+  });
 }
 
 /** Server Actions only (cookies can't be changed while rendering). */
