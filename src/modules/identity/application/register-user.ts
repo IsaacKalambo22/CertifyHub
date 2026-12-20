@@ -1,13 +1,13 @@
 import { emailVerificationEmail, existingAccountNoticeEmail } from "@/infrastructure/email/templates";
 import { burnPasswordCheck, hashPassword } from "@/infrastructure/security/password";
 import { issueToken } from "@/infrastructure/security/tokens";
-import { EMAIL_VERIFICATION_TTL_HOURS, hoursFrom, registrationSchema } from "../domain/registration";
+import { EMAIL_CODE_TTL_MINUTES, minutesFrom, registrationSchema } from "../domain/registration";
 import { checkRateLimits, link, type IdentityDeps, type RateLimited, type RequestContext } from "./deps";
+import { issueVerificationCode } from "./email-verification";
 import { EmailInUseError } from "./errors";
 import { parseNewPassword } from "./new-password";
 
 export const PARTICIPANT_ROLE = "PARTICIPANT";
-export const VERIFY_EMAIL_PATH = "/verify-email/confirm";
 
 export type RegisterResult =
   | { status: "invalid"; fieldErrors: Record<string, string[] | undefined> }
@@ -15,9 +15,10 @@ export type RegisterResult =
   /**
    * Identical for a new and an already-registered address, so the response
    * never reveals whether an account exists. `emailSent` is false when the
-   * mailer failed for either kind of email.
+   * mailer failed for either kind of email. `pendingToken` belongs in an
+   * HttpOnly cookie: it lets this browser enter the emailed code.
    */
-  | { status: "accepted"; emailSent: boolean };
+  | { status: "accepted"; emailSent: boolean; pendingToken: string };
 
 /**
  * Self-registration (WORKFLOWS.md §1): an ACTIVE, unverified user with the
@@ -36,14 +37,13 @@ export async function registerUser(deps: IdentityDeps, raw: unknown, ctx: Reques
   if (limited) return limited;
 
   const existing = await deps.store.repositories.users.findByEmail(email);
-  if (existing) return notifyExistingAccount(deps, existing.email, existing.firstName, password);
+  if (existing) return notifyExistingAccount(deps, existing, password);
 
   // Hash before the transaction: Argon2 is slow and must not hold row locks.
   const passwordHash = await hashPassword(password);
-  const { token, tokenHash } = issueToken();
   const now = deps.now();
 
-  let created: { id: string };
+  let created: { id: string; code: string; pendingToken: string };
   try {
     created = await deps.store.transaction(async (r) => {
       const role = await r.roles.findByKey(PARTICIPANT_ROLE);
@@ -51,23 +51,18 @@ export async function registerUser(deps: IdentityDeps, raw: unknown, ctx: Reques
 
       const user = await r.users.create({ email, firstName, lastName, status: "ACTIVE", passwordHash, emailVerified: null });
       await r.roles.assign(user.id, role.id, ctx.organisationId);
-      await r.emailVerificationTokens.issue({
-        userId: user.id,
-        email: user.email,
-        tokenHash,
-        expiresAt: hoursFrom(now, EMAIL_VERIFICATION_TTL_HOURS),
-      });
+      const issued = await issueVerificationCode(r, user, now);
 
       const base = { organisationId: ctx.organisationId, actorId: user.id, entityType: "User", entityId: user.id, ip: ctx.ip } as const;
       await r.audit.record({ ...base, action: "user.registered", metadata: {} });
       await r.audit.record({ ...base, action: "user.role_assigned", metadata: { roleKey: PARTICIPANT_ROLE } });
-      return user;
+      return { id: user.id, ...issued };
     });
   } catch (error) {
     // Lost a race with a concurrent registration of the same address.
     if (error instanceof EmailInUseError) {
       const winner = await deps.store.repositories.users.findByEmail(email);
-      return notifyExistingAccount(deps, email, winner?.firstName ?? firstName, null);
+      if (winner) return notifyExistingAccount(deps, winner, null);
     }
     throw error;
   }
@@ -77,8 +72,8 @@ export async function registerUser(deps: IdentityDeps, raw: unknown, ctx: Reques
     emailVerificationEmail({
       to: email,
       firstName,
-      url: link(deps.appUrl, VERIFY_EMAIL_PATH, token),
-      expiresInHours: EMAIL_VERIFICATION_TTL_HOURS,
+      code: created.code,
+      expiresInMinutes: EMAIL_CODE_TTL_MINUTES,
     }),
   );
   if (!sent.ok) {
@@ -92,19 +87,25 @@ export async function registerUser(deps: IdentityDeps, raw: unknown, ctx: Reques
       ip: ctx.ip,
     });
   }
-  return { status: "accepted", emailSent: sent.ok };
+  return { status: "accepted", emailSent: sent.ok, pendingToken: created.pendingToken };
 }
 
 async function notifyExistingAccount(
   deps: IdentityDeps,
-  email: string,
-  firstName: string,
+  user: { id: string; email: string; firstName: string },
   password: string | null,
 ): Promise<RegisterResult> {
   // Spend the same Argon2 work as a real registration, so timing doesn't reveal the branch.
   if (password) await burnPasswordCheck(password);
+  const { token, tokenHash } = issueToken();
+  await deps.store.repositories.emailVerificationTokens.issueDecoy({
+    userId: user.id,
+    email: user.email,
+    tokenHash,
+    expiresAt: minutesFrom(deps.now(), EMAIL_CODE_TTL_MINUTES),
+  });
   const sent = await deps.mailer.send(
-    existingAccountNoticeEmail({ to: email, firstName, signInUrl: link(deps.appUrl, "/login") }),
+    existingAccountNoticeEmail({ to: user.email, firstName: user.firstName, signInUrl: link(deps.appUrl, "/login") }),
   );
-  return { status: "accepted", emailSent: sent.ok };
+  return { status: "accepted", emailSent: sent.ok, pendingToken: token };
 }
