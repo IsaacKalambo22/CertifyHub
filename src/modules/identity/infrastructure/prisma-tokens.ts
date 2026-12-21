@@ -18,18 +18,30 @@ type Tx = Prisma.TransactionClient;
 export class PrismaEmailVerificationTokenRepository implements EmailVerificationTokenRepository {
   constructor(private readonly db: Tx) {}
 
-  async issue({ userId, email, tokenHash, expiresAt }: TokenIssue & { email: string }): Promise<void> {
+  async issue({ userId, email, tokenHash, codeHash, expiresAt }: TokenIssue & { email: string; codeHash: string }): Promise<void> {
     await this.invalidateActive(userId, new Date());
+    await this.db.emailVerificationToken.create({ data: { userId, email, tokenHash, codeHash, expiresAt } });
+  }
+
+  async issueDecoy({ userId, email, tokenHash, expiresAt }: TokenIssue & { email: string }): Promise<void> {
     await this.db.emailVerificationToken.create({ data: { userId, email, tokenHash, expiresAt } });
   }
 
-  async consume(tokenHash: string, now: Date): Promise<{ userId: string; email: string } | null> {
-    const { count } = await this.db.emailVerificationToken.updateMany({
-      where: { tokenHash, usedAt: null, expiresAt: { gt: now } },
-      data: { usedAt: now },
+  async findPending(tokenHash: string, issuedAfter: Date) {
+    const row = await this.db.emailVerificationToken.findFirst({
+      where: { tokenHash, createdAt: { gt: issuedAfter } },
+      select: { id: true, userId: true, email: true, codeHash: true },
     });
-    if (count !== 1) return null;
-    return this.db.emailVerificationToken.findUnique({ where: { tokenHash }, select: { userId: true, email: true } });
+    return row && { id: row.id, userId: row.userId, email: row.email, hasCode: row.codeHash !== null };
+  }
+
+  async countAttempt(userId: string, now: Date, maxAttempts: number) {
+    const rows = await this.db.emailVerificationToken.updateManyAndReturn({
+      where: { userId, codeHash: { not: null }, usedAt: null, expiresAt: { gt: now }, attempts: { lt: maxAttempts } },
+      data: { attempts: { increment: 1 } },
+      select: { email: true, tokenHash: true, codeHash: true },
+    });
+    return rows.map((row) => ({ ...row, codeHash: row.codeHash! }));
   }
 
   async invalidateActive(userId: string, now: Date): Promise<number> {
