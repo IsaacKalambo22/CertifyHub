@@ -21,7 +21,10 @@ const emailTemplate = z.enum([
 
 export const AUDIT_METADATA_SCHEMAS = {
   "user.registered": z.strictObject({}),
-  "user.email_verified": z.strictObject({ via: z.enum(["verification_link", "invitation", "password_reset"]) }),
+  "user.signed_in": z.strictObject({}),
+  // entityId is null when no account has the address; the address itself is never stored.
+  "user.sign_in_failed": z.strictObject({}),
+  "user.email_verified": z.strictObject({ via: z.enum(["verification_code", "verification_link", "invitation", "password_reset"]) }),
   "user.profile_updated": z.strictObject({ fields: z.array(z.enum(["firstName", "lastName"])).min(1) }),
   "user.status_changed": z.strictObject({ from: userStatus, to: userStatus }),
   "user.password_changed": z.strictObject({}),
