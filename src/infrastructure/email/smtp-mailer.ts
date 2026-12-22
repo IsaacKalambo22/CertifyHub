@@ -2,12 +2,30 @@ import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
 import type { EmailMessage, Mailer, SendResult } from "./types";
 
+/** A connection URL, or a host with optional credentials. */
+export type SmtpServer = string | { host: string; port?: number; user?: string; password?: string };
+
 type Options = {
-  smtpUrl: string;
+  server: SmtpServer;
   from: string;
   /** Socket/greeting timeouts in ms, so a dead server can't hang a request. */
   timeoutMs?: number;
 };
+
+const isLocal = (host: string) => host === "localhost" || host === "127.0.0.1";
+
+/** Port 465 is TLS from the start. Elsewhere the connection must upgrade (STARTTLS) before credentials or mail are sent. */
+export function transportFor(server: SmtpServer) {
+  if (typeof server === "string") return { url: server };
+  const port = server.port ?? 587;
+  return {
+    host: server.host,
+    port,
+    secure: port === 465,
+    requireTLS: port !== 465 && !isLocal(server.host),
+    ...(server.user && server.password ? { auth: { user: server.user, pass: server.password } } : {}),
+  };
+}
 
 /**
  * Sends through any SMTP server (Mailpit locally, a provider in production).
@@ -22,7 +40,7 @@ export class SmtpMailer implements Mailer {
     const timeout = options.timeoutMs ?? 10_000;
     // Transport options (the second argument would be message defaults, not timeouts).
     this.transport = nodemailer.createTransport({
-      url: options.smtpUrl,
+      ...transportFor(options.server),
       connectionTimeout: timeout,
       greetingTimeout: timeout,
       socketTimeout: timeout,
@@ -47,7 +65,7 @@ export class SmtpMailer implements Mailer {
   }
 }
 
-/** Used when SMTP_URL / EMAIL_FROM are unset: every send fails, truthfully. */
+/** Used when no SMTP server or EMAIL_FROM is set: every send fails, truthfully. */
 export class UnconfiguredMailer implements Mailer {
   async send(message: EmailMessage): Promise<SendResult> {
     console.error(`[email] not configured: template=${message.template} was not sent`);
