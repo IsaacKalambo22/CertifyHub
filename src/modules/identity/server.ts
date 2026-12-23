@@ -27,8 +27,8 @@ export { EmailInUseError } from "./application/errors";
 export { guardLastSuperAdmin, LastSuperAdminError } from "./application/guards";
 export { registerUser, PARTICIPANT_ROLE } from "./application/register-user";
 export type { RegisterResult } from "./application/register-user";
-export { confirmEmailVerification, resendEmailVerification } from "./application/email-verification";
-export type { ConfirmEmailResult, ResendVerificationResult } from "./application/email-verification";
+export { confirmEmailCode, previewPendingVerification, resendVerificationCode } from "./application/email-verification";
+export type { ConfirmEmailResult, ResendVerificationResult, VerificationSubject } from "./application/email-verification";
 export {
   acceptInvitation,
   inviteUser,
