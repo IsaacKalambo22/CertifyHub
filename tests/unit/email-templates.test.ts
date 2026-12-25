@@ -7,11 +7,10 @@ import {
   passwordResetEmail,
 } from "@/infrastructure/email/templates";
 
-const url = "https://certifyhub.example/verify-email?token=abc_DEF-123";
+const url = "https://certifyhub.example/reset-password/open?token=abc_DEF-123";
 
 describe("email templates", () => {
   const all = [
-    emailVerificationEmail({ to: "a@x.test", firstName: "Ann", url, expiresInHours: 24 }),
     invitationEmail({ to: "a@x.test", firstName: "Ann", organisationName: "Org", url, expiresInHours: 72 }),
     passwordResetEmail({ to: "a@x.test", firstName: "Ann", url, expiresInMinutes: 30 }),
     passwordChangedNoticeEmail({ to: "a@x.test", firstName: "Ann", resetUrl: url }),
@@ -57,7 +56,16 @@ describe("email templates", () => {
   });
 
   it("states expiry truthfully", () => {
-    expect(all[0].text).toContain("24 hours");
-    expect(all[2].text).toContain("30 minutes");
+    expect(all[1].text).toContain("30 minutes");
+  });
+
+  it("sends the verification code with no link to click, and not in the subject", () => {
+    const m = emailVerificationEmail({ to: "a@x.test", firstName: "<b>Ann</b>", code: "012345", expiresInMinutes: 15 });
+    expect(m.text).toContain("Your code: 012345");
+    expect(m.text).toContain("15 minutes");
+    expect(m.html).toContain("012345");
+    expect(m.html).not.toContain("<b>");
+    expect(m.text + m.html).not.toMatch(/https?:|href/);
+    expect(m.subject).not.toContain("012345");
   });
 });
