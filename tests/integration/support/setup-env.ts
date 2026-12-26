@@ -7,6 +7,8 @@ import { assertTestDatabaseUrl } from "./test-database";
 // env parsing (src/config/env.ts) and Prisma client see the test database.
 config({ quiet: true });
 process.env.DATABASE_URL = assertTestDatabaseUrl(process.env.TEST_DATABASE_URL);
+// Never a real mail server: blank values win over .env.
+for (const key of ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"]) process.env[key] = "";
 process.env.ORGANISATION_SLUG = SEED_ORG_SLUG;
 process.env.APP_URL ??= "http://localhost:3000";
 process.env.AUTH_SECRET ??= "integration-tests-only-secret-not-used-for-real-sessions";
