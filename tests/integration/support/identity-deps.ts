@@ -18,6 +18,13 @@ export class RecordingMailer implements Mailer {
     return this.sent.findLast((m) => m.to === to);
   }
 
+  /** The 6-digit code in the latest email to `to`. */
+  codeFor(to: string): string {
+    const match = this.last(to)?.text.match(/Your code: (\d{6})\b/);
+    if (!match) throw new Error(`No code in the latest email to ${to}`);
+    return match[1];
+  }
+
   /** The raw token from the link in the latest email to `to`. */
   tokenFor(to: string): string {
     const match = this.last(to)?.text.match(/[?&]token=([A-Za-z0-9_-]{43})/);
