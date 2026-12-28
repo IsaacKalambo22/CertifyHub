@@ -161,12 +161,12 @@ describe("resetting the password", () => {
   it("lifts a sign-in lockout for the account", async () => {
     const { deps, ctx, user, token } = await withToken();
     for (let i = 0; i < RATE_LIMIT_POLICIES["login:account"].limit; i++) {
-      await signInWithPassword({ email: user.email, password: "wrong" }, { ip: null }, deps.limiter);
+      await signInWithPassword({ email: user.email, password: "wrong" }, { ...ctx, ip: null }, deps.limiter);
     }
-    expect((await signInWithPassword({ email: user.email, password: OLD }, { ip: null }, deps.limiter)).status).toBe("rate_limited");
+    expect((await signInWithPassword({ email: user.email, password: OLD }, { ...ctx, ip: null }, deps.limiter)).status).toBe("rate_limited");
 
     await resetPassword(deps, token, newPassword, ctx);
-    expect((await signInWithPassword({ email: user.email, password: NEW }, { ip: null }, deps.limiter)).status).toBe("ok");
+    expect((await signInWithPassword({ email: user.email, password: NEW }, { ...ctx, ip: null }, deps.limiter)).status).toBe("ok");
   });
 });
 
