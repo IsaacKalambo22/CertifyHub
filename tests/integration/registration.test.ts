@@ -20,13 +20,13 @@ const form = (email: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("registerUser", () => {
-  it("creates an ACTIVE, unverified PARTICIPANT in the request's organisation and emails a verification link", async () => {
+  it("creates an ACTIVE, unverified PARTICIPANT in the request's organisation and emails a code", async () => {
     const { deps, mailer } = testIdentityDeps();
     const org = await createOrganisation();
     const email = fixtureEmail("reg");
 
     const result = await registerUser(deps, form(email.toUpperCase()), { organisationId: org.id, ip: testIp() });
-    expect(result).toEqual({ status: "accepted", emailSent: true });
+    expect(result).toMatchObject({ status: "accepted", emailSent: true });
 
     const user = await db.user.findUniqueOrThrow({
       where: { email },
@@ -38,11 +38,17 @@ describe("registerUser", () => {
 
     const message = mailer.last(email)!;
     expect(message.template).toBe("email_verification");
-    const token = mailer.tokenFor(email);
-    expect(message.text).toContain(`http://localhost:3000/verify-email/confirm?token=${token}`);
+    const code = mailer.codeFor(email);
+    const [stored] = user.emailVerificationTokens;
     expect(user.emailVerificationTokens).toHaveLength(1);
-    expect(user.emailVerificationTokens[0].tokenHash).toBe(hashToken(token));
-    expect(JSON.stringify(user.emailVerificationTokens)).not.toContain(token);
+    const { pendingToken } = result as { pendingToken: string };
+    expect(stored.tokenHash).toBe(hashToken(pendingToken));
+    expect(stored.codeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(stored)).not.toContain(pendingToken);
+    // Neither the code nor an unkeyed hash of it is stored, and the email doesn't carry the browser's token.
+    expect([stored.codeHash, stored.tokenHash]).not.toContain(code);
+    expect(stored.codeHash).not.toBe(hashToken(code));
+    expect(message.text + message.html).not.toContain(pendingToken);
 
     const audit = await db.auditLog.findMany({ where: { organisationId: org.id }, orderBy: { at: "asc" } });
     expect(audit.map((a) => [a.action, a.actorId, a.metadata])).toEqual([
@@ -87,7 +93,7 @@ describe("registerUser", () => {
 
     const result = await registerUser(deps, form(existing.email), { organisationId: org.id, ip: null });
 
-    expect(result).toEqual({ status: "accepted", emailSent: true });
+    expect(result).toMatchObject({ status: "accepted", emailSent: true });
     const after = await db.user.findUniqueOrThrow({ where: { id: existing.id }, include: { roles: true } });
     expect(after.passwordHash).toBe(existing.passwordHash);
     expect(after.roles).toEqual([]);
@@ -136,7 +142,7 @@ describe("registerUser", () => {
 
     const result = await registerUser(deps, form(email), { organisationId: org.id, ip: null });
 
-    expect(result).toEqual({ status: "accepted", emailSent: false });
+    expect(result).toMatchObject({ status: "accepted", emailSent: false });
     const user = await db.user.findUniqueOrThrow({ where: { email } });
     const failure = await db.auditLog.findFirstOrThrow({ where: { organisationId: org.id, action: "email.delivery_failed" } });
     expect(failure).toMatchObject({ entityId: user.id, metadata: { template: "email_verification" } });
