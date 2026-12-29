@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { db } from "@/infrastructure/database/client";
-import { hashToken, issueToken } from "@/infrastructure/security/tokens";
+import { issueToken } from "@/infrastructure/security/tokens";
 import { guardLastSuperAdmin, identityStore, LastSuperAdminError } from "@/modules/identity/server";
 import { assignRole, createOrganisation, createUser, fixtureEmail, removeFixtures } from "./support/fixtures";
 
@@ -41,48 +40,37 @@ describe("users", () => {
   });
 });
 
-describe("email verification tokens", () => {
-  it("stores only the hash and consumes a token exactly once", async () => {
-    const user = await createUser({ emailVerified: false });
-    const { token, tokenHash } = issueToken();
-    await repos.emailVerificationTokens.issue({ userId: user.id, email: user.email, tokenHash, expiresAt: inOneHour() });
-
-    const stored = await db.emailVerificationToken.findUniqueOrThrow({ where: { tokenHash } });
-    expect(JSON.stringify(stored)).not.toContain(token);
-
-    expect(await repos.emailVerificationTokens.consume(hashToken(token), new Date())).toEqual({
-      userId: user.id,
-      email: user.email,
-    });
-    expect(await repos.emailVerificationTokens.consume(tokenHash, new Date())).toBeNull();
-  });
-
-  it("rejects expired and unknown tokens", async () => {
-    const user = await createUser({ emailVerified: false });
+describe("email verification codes", () => {
+  const issue = async (userId: string, email: string, expiresAt: Date, codeHash = "hash") => {
     const { tokenHash } = issueToken();
-    await repos.emailVerificationTokens.issue({ userId: user.id, email: user.email, tokenHash, expiresAt: anHourAgo() });
-    expect(await repos.emailVerificationTokens.consume(tokenHash, new Date())).toBeNull();
-    expect(await repos.emailVerificationTokens.consume(issueToken().tokenHash, new Date())).toBeNull();
+    await repos.emailVerificationTokens.issue({ userId, email, tokenHash, codeHash, expiresAt });
+    return tokenHash;
+  };
+
+  it("returns the usable code until its attempts run out", async () => {
+    const user = await createUser({ emailVerified: false });
+    const tokenHash = await issue(user.id, user.email, inOneHour());
+    for (let i = 0; i < 3; i++) {
+      expect(await repos.emailVerificationTokens.countAttempt(user.id, new Date(), 3)).toEqual([{ email: user.email, tokenHash, codeHash: "hash" }]);
+    }
+    expect(await repos.emailVerificationTokens.countAttempt(user.id, new Date(), 3)).toEqual([]);
   });
 
-  it("supersedes earlier tokens when a new one is issued (resend)", async () => {
+  it("counts parallel attempts exactly", async () => {
     const user = await createUser({ emailVerified: false });
-    const first = issueToken();
-    const second = issueToken();
-    await repos.emailVerificationTokens.issue({ userId: user.id, email: user.email, tokenHash: first.tokenHash, expiresAt: inOneHour() });
-    await repos.emailVerificationTokens.issue({ userId: user.id, email: user.email, tokenHash: second.tokenHash, expiresAt: inOneHour() });
-    expect(await repos.emailVerificationTokens.consume(first.tokenHash, new Date())).toBeNull();
-    expect(await repos.emailVerificationTokens.consume(second.tokenHash, new Date())).not.toBeNull();
+    await issue(user.id, user.email, inOneHour());
+    const results = await race(8, () => identityStore.transaction((r) => r.emailVerificationTokens.countAttempt(user.id, new Date(), 5)));
+    expect(results.filter((r) => r.length === 1)).toHaveLength(5);
   });
 
-  it("lets exactly one of many concurrent consumers win", async () => {
+  it("ignores expired, superseded and code-less rows", async () => {
     const user = await createUser({ emailVerified: false });
-    const { tokenHash } = issueToken();
-    await repos.emailVerificationTokens.issue({ userId: user.id, email: user.email, tokenHash, expiresAt: inOneHour() });
-    const results = await race(8, () =>
-      identityStore.transaction((r) => r.emailVerificationTokens.consume(tokenHash, new Date())),
-    );
-    expect(results.filter(Boolean)).toHaveLength(1);
+    await issue(user.id, user.email, anHourAgo());
+    expect(await repos.emailVerificationTokens.countAttempt(user.id, new Date(), 5)).toEqual([]);
+    await issue(user.id, user.email, inOneHour(), "first");
+    await issue(user.id, user.email, inOneHour(), "second");
+    await repos.emailVerificationTokens.issueDecoy({ userId: user.id, email: user.email, tokenHash: issueToken().tokenHash, expiresAt: inOneHour() });
+    expect((await repos.emailVerificationTokens.countAttempt(user.id, new Date(), 5)).map((c) => c.codeHash)).toEqual(["second"]);
   });
 });
 
