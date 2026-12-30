@@ -77,8 +77,20 @@ export const invitationSchema = z.object({
 });
 export type InvitationInput = z.infer<typeof invitationSchema>;
 
+/** The emailed code as typed or pasted: spaces and hyphens are ignored. */
+export const verificationCodeSchema = z
+  .string({ error: "Enter the 6-digit code from the email" })
+  .max(32, "Enter the 6-digit code from the email")
+  .transform((v) => v.replace(/[\s-]/g, ""))
+  .pipe(z.string().regex(/^[0-9]{6}$/, "Enter the 6-digit code from the email"));
+
+/** Email verification codes: short-lived, and few tries each (on top of the per-account daily limit). */
+export const EMAIL_CODE_TTL_MINUTES = 15;
+export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+/** How long the registering browser may enter or request codes without signing in. */
+export const PENDING_VERIFICATION_TTL_MINUTES = 120;
+
 /** Token lifetimes (WORKFLOWS.md: invitations expire after 7 days). */
-export const EMAIL_VERIFICATION_TTL_HOURS = 24;
 export const INVITATION_TTL_HOURS = 7 * 24;
 /** SECURITY.md: password reset links expire after 30 minutes. */
 export const PASSWORD_RESET_TTL_MINUTES = 30;
