@@ -21,6 +21,9 @@ export const RATE_LIMIT_POLICIES = {
   "password_change:account": { limit: 5, windowSeconds: 15 * 60 },
   "verification_resend:ip": { limit: 10, windowSeconds: 60 * 60 },
   "verification_resend:account": { limit: 3, windowSeconds: 60 * 60 },
+  "verification_code:ip": { limit: 30, windowSeconds: 15 * 60 },
+  // Per day: a code has a million values, so this caps how often an account's codes can be guessed.
+  "verification_code:account": { limit: 20, windowSeconds: 24 * 60 * 60 },
   "invitation_create:actor": { limit: 50, windowSeconds: 60 * 60 },
   "invitation_accept:ip": { limit: 10, windowSeconds: 15 * 60 },
 } as const satisfies Record<string, RateLimitPolicy>;
