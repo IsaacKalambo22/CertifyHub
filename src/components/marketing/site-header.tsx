@@ -24,7 +24,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden md:block">
-          <Button asChild className="h-9 px-4">
+          <Button asChild>
             <Link href="/login">Sign in</Link>
           </Button>
         </div>
